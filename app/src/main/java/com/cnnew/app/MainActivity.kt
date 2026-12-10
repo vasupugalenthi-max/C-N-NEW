@@ -32,7 +32,7 @@ import androidx.compose.ui.unit.dp
 private data class TradeRow(val id:Long,val tradeNo:String,val date:String,val supplier:String,val flower:String,val weight:Double,val unit:String,val price:Double,val total:Double,val arrears:Double,val notes:String,val sold:Double,val unsold:Double)
 
 private class CNDatabase(context: android.content.Context) :
-    SQLiteOpenHelper(context, "cnnew.db", null, 7) {
+    SQLiteOpenHelper(context, "cnnew.db", null, 8) {
     private val appContext = context
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE people(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT DEFAULT '', type TEXT NOT NULL DEFAULT 'Supplier', code TEXT NOT NULL DEFAULT '', place TEXT NOT NULL DEFAULT '')")
@@ -50,10 +50,69 @@ private class CNDatabase(context: android.content.Context) :
         if (oldVersion < 5 && !hasColumn(db, "people", "place")) db.execSQL("ALTER TABLE people ADD COLUMN place TEXT NOT NULL DEFAULT ''")
         if (oldVersion == 5 && !hasColumn(db, "people", "place")) db.execSQL("ALTER TABLE people ADD COLUMN place TEXT NOT NULL DEFAULT ''")
         if (oldVersion < 7) createTradeTables(db)
+        if (oldVersion < 8) createTradeUndoTables(db)
     }
     private fun createTradeTables(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE IF NOT EXISTS supplier_trades(id INTEGER PRIMARY KEY AUTOINCREMENT, trade_no TEXT NOT NULL UNIQUE, trade_date TEXT NOT NULL, supplier TEXT NOT NULL, flower_name TEXT NOT NULL, weight REAL NOT NULL, unit TEXT NOT NULL, price REAL NOT NULL, total REAL NOT NULL, arrears REAL NOT NULL, notes TEXT NOT NULL)")
         db.execSQL("CREATE TABLE IF NOT EXISTS buyer_trades(id INTEGER PRIMARY KEY AUTOINCREMENT, trade_no TEXT NOT NULL UNIQUE, supplier_trade_id INTEGER NOT NULL, trade_date TEXT NOT NULL, buyer TEXT NOT NULL, weight REAL NOT NULL, price REAL NOT NULL, total REAL NOT NULL, arrears REAL NOT NULL, notes TEXT NOT NULL)")
+    }
+    private fun createTradeUndoTables(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS undo_supplier_trades AS SELECT * FROM supplier_trades WHERE 0")
+        db.execSQL("CREATE TABLE IF NOT EXISTS undo_buyer_trades AS SELECT * FROM buyer_trades WHERE 0")
+        db.execSQL("CREATE TABLE IF NOT EXISTS undo_trade_meta(id INTEGER PRIMARY KEY CHECK(id=1), kind TEXT NOT NULL)")
+    }
+    fun hasUndoTrade(): Boolean {
+        return readableDatabase.rawQuery("SELECT COUNT(*) FROM undo_trade_meta WHERE id=1", null).use { c -> c.moveToFirst() && c.getInt(0)>0 }
+    }
+    fun deleteSupplierTrade(id: Long): Boolean {
+        val db=writableDatabase
+        db.beginTransaction()
+        try {
+            createTradeUndoTables(db)
+            db.delete("undo_supplier_trades",null,null); db.delete("undo_buyer_trades",null,null)
+            db.execSQL("INSERT INTO undo_supplier_trades SELECT * FROM supplier_trades WHERE id=?",arrayOf(id))
+            db.execSQL("INSERT INTO undo_buyer_trades SELECT * FROM buyer_trades WHERE supplier_trade_id=?",arrayOf(id))
+            val ok=db.delete("supplier_trades","id=?",arrayOf(id.toString()))>0
+            if(!ok) return false
+            db.delete("buyer_trades","supplier_trade_id=?",arrayOf(id.toString()))
+            db.insertWithOnConflict("undo_trade_meta",null,ContentValues().apply { put("id",1); put("kind","supplier") },SQLiteDatabase.CONFLICT_REPLACE)
+            db.setTransactionSuccessful()
+            AutoBackup.request(appContext)
+            return true
+        } finally { db.endTransaction() }
+    }
+    fun deleteBuyerTrade(tradeNo: String): Boolean {
+        val db=writableDatabase
+        db.beginTransaction()
+        try {
+            createTradeUndoTables(db)
+            db.delete("undo_supplier_trades",null,null); db.delete("undo_buyer_trades",null,null)
+            db.execSQL("INSERT INTO undo_buyer_trades SELECT * FROM buyer_trades WHERE trade_no=?",arrayOf(tradeNo))
+            val ok=db.delete("buyer_trades","trade_no=?",arrayOf(tradeNo))>0
+            if(!ok) return false
+            db.insertWithOnConflict("undo_trade_meta",null,ContentValues().apply { put("id",1); put("kind","buyer") },SQLiteDatabase.CONFLICT_REPLACE)
+            db.setTransactionSuccessful()
+            AutoBackup.request(appContext)
+            return true
+        } finally { db.endTransaction() }
+    }
+    fun undoDeleteTrade(): Boolean {
+        val db=writableDatabase
+        db.beginTransaction()
+        try {
+            var kind=""
+            db.rawQuery("SELECT kind FROM undo_trade_meta WHERE id=1",null).use { c -> if(!c.moveToFirst()) return false else kind=c.getString(0) }
+            if(kind=="supplier") {
+                db.execSQL("INSERT OR REPLACE INTO supplier_trades SELECT * FROM undo_supplier_trades")
+                db.execSQL("INSERT OR REPLACE INTO buyer_trades SELECT * FROM undo_buyer_trades")
+            } else if(kind=="buyer") {
+                db.execSQL("INSERT OR REPLACE INTO buyer_trades SELECT * FROM undo_buyer_trades")
+            } else return false
+            db.delete("undo_supplier_trades",null,null); db.delete("undo_buyer_trades",null,null); db.delete("undo_trade_meta",null,null)
+            db.setTransactionSuccessful()
+            AutoBackup.request(appContext)
+            return true
+        } finally { db.endTransaction() }
     }
     private fun hasColumn(db: SQLiteDatabase, table: String, column: String): Boolean {
         db.rawQuery("PRAGMA table_info($table)", null).use { cursor ->
