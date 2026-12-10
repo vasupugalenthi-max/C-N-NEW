@@ -185,6 +185,18 @@ private class CNDatabase(context: android.content.Context) :
         readableDatabase.rawQuery("SELECT s.id,s.trade_no,s.trade_date,s.supplier,s.flower_name,s.weight,s.unit,s.price,s.total,s.arrears,s.notes,COALESCE((SELECT SUM(b.weight) FROM buyer_trades b WHERE b.supplier_trade_id=s.id),0) FROM supplier_trades s ORDER BY s.id DESC",null).use { c -> while(c.moveToNext()) { val w=c.getDouble(5); val sold=c.getDouble(11); rows.add(TradeRow(c.getLong(0),c.getString(1),c.getString(2),c.getString(3),c.getString(4),w,c.getString(6),c.getDouble(7),c.getDouble(8),c.getDouble(9),c.getString(10),sold,(w-sold).coerceAtLeast(0.0))) } }
         return rows
     }
+    fun updateSupplierTrade(id:Long,date:String,supplier:String,flower:String,weight:Double,unit:String,price:Double,arrears:Double,notes:String):Boolean {
+        if(date.isBlank()||supplier.isBlank()||weight<=0||price<0) return false
+        val db=writableDatabase
+        val allocated=db.rawQuery("SELECT COALESCE(SUM(weight),0) FROM buyer_trades WHERE supplier_trade_id=?",arrayOf(id.toString())).use { c -> if(c.moveToFirst()) c.getDouble(0) else 0.0 }
+        if(weight+0.000001<allocated) return false
+        val changed=db.update("supplier_trades",ContentValues().apply {
+            put("trade_date",date); put("supplier",supplier); put("flower_name",flower); put("weight",weight)
+            put("unit",unit); put("price",price); put("total",kotlin.math.floor(weight*price)); put("arrears",arrears); put("notes",notes)
+        },"id=?",arrayOf(id.toString()))>0
+        if(changed) AutoBackup.request(appContext)
+        return changed
+    }
     fun saveSupplierTrade(date:String,supplier:String,flower:String,weight:Double,unit:String,price:Double,arrears:Double,notes:String):Boolean {
         if(date.isBlank()||supplier.isBlank()||weight<=0||price<0) return false
         val n=readableDatabase.rawQuery("SELECT COUNT(*) FROM supplier_trades WHERE trade_date=?",arrayOf(date)).use { c -> if(c.moveToFirst()) c.getInt(0)+1 else 1 }
