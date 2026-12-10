@@ -5,6 +5,10 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.os.Bundle
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import android.net.Uri
 import android.database.sqlite.SQLiteDatabase as AndroidSQLiteDatabase
 import java.io.File
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -203,6 +207,11 @@ private fun CNNewApp(db: CNDatabase) {
     var peopleDisplay by remember { mutableStateOf(db.peopleWithType()) }
     var bills by remember { mutableStateOf(db.bills()) }
     var flowerRows by remember { mutableStateOf(db.flowerEntries()) }
+    var backupMessage by remember { mutableStateOf("") }
+    var restoreCandidate by remember { mutableStateOf<Uri?>(null) }
+    val context = LocalContext.current
+    val backupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.sqlite3")) { uri -> if (uri != null) { val result = runCatching { db.backupTo(uri) }; backupMessage = if (result.isSuccess) "Backup saved." else "Backup failed: " + (result.exceptionOrNull()?.message ?: "Unknown error") } }
+    val restoreLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> restoreCandidate = uri }
     val title = if (tamil) "C.N NEW" else "C.N NEW"
     MaterialTheme {
         Scaffold(
@@ -211,7 +220,7 @@ private fun CNNewApp(db: CNDatabase) {
             }) },
             bottomBar = {
                 NavigationBar {
-                    listOf("Home", "People", "Flower", "Billing", "Account", "Ledger", "Reports").forEach { item ->
+                    listOf("Home", "People", "Flower", "Billing", "Account", "Ledger", "Reports", "Backup").forEach { item ->
                         NavigationBarItem(
                             selected = page == item,
                             onClick = { page = item },
@@ -223,6 +232,7 @@ private fun CNNewApp(db: CNDatabase) {
                                     "Account" -> Icons.Default.ManageSearch
                                     "Ledger" -> Icons.Default.AccountBalance
                                     "Reports" -> Icons.Default.BarChart
+                                    "Backup" -> Icons.Default.CloudUpload
                                     else -> Icons.Default.Home
                                 }, contentDescription = item)
                             },
@@ -233,7 +243,8 @@ private fun CNNewApp(db: CNDatabase) {
                                 "Billing" -> if (tamil) "பில்லிங்" else "Billing"
                                 "Account" -> if (tamil) "கணக்கு தேடல்" else "Account"
                                 "Ledger" -> if (tamil) "கணக்கு" else "Ledger"
-                                else -> if (tamil) "அறிக்கை" else "Reports"
+                                "Reports" -> if (tamil) "அறிக்கை" else "Reports"
+                                else -> if (tamil) "காப்புப்பிரதி" else "Backup"
                             }) }
                         )
                     }
@@ -253,6 +264,7 @@ private fun CNNewApp(db: CNDatabase) {
                 "Account" -> AccountLookupPage(tamil, db, Modifier.padding(padding))
                 "Ledger" -> SimpleListPage(if (tamil) "கணக்கு" else "Ledger", db.ledger(), Modifier.padding(padding))
                 "Reports" -> SimpleListPage(if (tamil) "அறிக்கைகள்" else "Reports", db.reportTotals(), Modifier.padding(padding))
+                "Backup" -> BackupPage(tamil, backupMessage, { backupLauncher.launch("C-N-NEW-backup.db") }, { restoreLauncher.launch(arrayOf("*/*")) }, Modifier.padding(padding))
                 else -> HomePage(tamil, people.size, bills.size, Modifier.padding(padding))
             }
         }
