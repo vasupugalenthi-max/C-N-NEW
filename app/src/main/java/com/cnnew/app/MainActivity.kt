@@ -33,7 +33,7 @@ private class CNDatabase(context: android.content.Context) :
     SQLiteOpenHelper(context, "cnnew.db", null, 5) {
     private val appContext = context
     override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE people(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT DEFAULT '', type TEXT NOT NULL DEFAULT 'Supplier', code TEXT NOT NULL DEFAULT '')")
+        db.execSQL("CREATE TABLE people(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT DEFAULT '', type TEXT NOT NULL DEFAULT 'Supplier', code TEXT NOT NULL DEFAULT '', place TEXT NOT NULL DEFAULT '')")
         db.execSQL("CREATE TABLE bills(id INTEGER PRIMARY KEY AUTOINCREMENT, person TEXT NOT NULL, details TEXT, amount REAL NOT NULL, date TEXT DEFAULT CURRENT_TIMESTAMP)")
         db.execSQL("CREATE TABLE flower_entries(id INTEGER PRIMARY KEY AUTOINCREMENT, entry_date TEXT NOT NULL, farmer TEXT NOT NULL, flower_no INTEGER NOT NULL, flower_name TEXT NOT NULL, quantity REAL NOT NULL, unit TEXT NOT NULL, rate REAL NOT NULL, total REAL NOT NULL)")
     }
