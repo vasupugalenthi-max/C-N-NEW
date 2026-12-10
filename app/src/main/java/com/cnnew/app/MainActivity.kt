@@ -706,6 +706,11 @@ private fun TradesManagementPage(tamil: Boolean, db: CNDatabase, modifier: Modif
     var message by remember { mutableStateOf("") }; var refresh by remember { mutableIntStateOf(0) }
     val suppliers=db.suppliers(); val buyers=db.buyers(); val trades=remember(refresh){db.tradeRows()}
     var editingSupplierId by remember { mutableStateOf<Long?>(null) }
+    var deleteSupplierId by remember { mutableStateOf<Long?>(null) }
+    var deleteBuyerNo by remember { mutableStateOf<String?>(null) }
+    var showAddBuyer by remember { mutableStateOf(false) }
+    var newBuyerCode by remember { mutableStateOf("") }; var newBuyerName by remember { mutableStateOf("") }
+    var newBuyerPhone by remember { mutableStateOf("") }; var newBuyerPlace by remember { mutableStateOf("") }
     val chosen=trades.firstOrNull{it.id==selectedId} ?: trades.firstOrNull()
     val q=weight.toDoubleOrNull()?:0.0; val p=price.toDoubleOrNull()?:0.0
     val bq=buyerWeight.toDoubleOrNull()?:0.0; val bp=buyerPrice.toDoubleOrNull()?:0.0
@@ -770,21 +775,58 @@ private fun TradesManagementPage(tamil: Boolean, db: CNDatabase, modifier: Modif
                     if(err==null){message="Buyer trade saved";buyerWeight="";buyerPrice="";buyerArrears="";buyerNotes="";refresh++}else message=err}
             },modifier=Modifier.fillMaxWidth(),enabled=buyers.isNotEmpty()){Text(if(editingBuyerTradeNo!=null)"Save changes" else "Save buyer trade")}
             if(editingBuyerTradeNo!=null) TextButton(onClick={editingBuyerTradeNo=null;buyerWeight="";buyerPrice="";buyerArrears="";buyerNotes=""}){Text("Cancel edit")}
-            Text("Buyer allocations",style=MaterialTheme.typography.titleMedium)
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
+                Text("Buyer allocations",style=MaterialTheme.typography.titleMedium)
+                OutlinedButton(onClick={showAddBuyer=true},contentPadding=PaddingValues(horizontal=10.dp,vertical=4.dp)){Text("+ Add Buyer")}
+            }
             db.buyerEditRows(chosen.id).forEach{row->
                 ElevatedCard(Modifier.fillMaxWidth()){Column(Modifier.padding(8.dp)){
                     Text(db.buyerRows(chosen.id).firstOrNull{it.startsWith(row[0])}?:row[0])
-                    TextButton(onClick={editingBuyerTradeNo=row[0];buyer=row[1];buyerCode=db.codeByName(row[1],"Buyer");buyerWeight=row[2];buyerPrice=row[3];buyerArrears=row[4];buyerNotes=row[5];message="Editing ${row[0]}"}){Text("Edit")}
+                    Row {
+                        TextButton(onClick={editingBuyerTradeNo=row[0];buyer=row[1];buyerCode=db.codeByName(row[1],"Buyer");buyerWeight=row[2];buyerPrice=row[3];buyerArrears=row[4];buyerNotes=row[5];message="Editing ${row[0]}"}){Text("Edit")}
+                        TextButton(onClick={deleteBuyerNo=row[0]}){Text("Delete")}
+                    }
                 }}
             }
         } else Text("Save a supplier trade first.")
+        if(db.hasUndoTrade()) OutlinedButton(onClick={if(db.undoDeleteTrade()){message="Trade restored";refresh++}}){Text("Undo last trade deletion")}
+        if(showAddBuyer) AlertDialog(
+            onDismissRequest={showAddBuyer=false},title={Text("Add Buyer")},
+            text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+                OutlinedTextField(newBuyerCode,{newBuyerCode=it},label={Text("Buyer Code")},singleLine=true)
+                OutlinedTextField(newBuyerName,{newBuyerName=it},label={Text("Buyer Name")},singleLine=true)
+                OutlinedTextField(newBuyerPhone,{newBuyerPhone=it},label={Text("Phone")},singleLine=true)
+                OutlinedTextField(newBuyerPlace,{newBuyerPlace=it},label={Text("Place")},singleLine=true)
+            }},
+            confirmButton={TextButton(onClick={
+                if(newBuyerCode.isBlank()||newBuyerName.isBlank()) message="Enter buyer code and name."
+                else if(db.addPerson(newBuyerCode,newBuyerName,newBuyerPhone,newBuyerPlace,"Buyer")){buyerCode=newBuyerCode;buyer=newBuyerName;newBuyerCode="";newBuyerName="";newBuyerPhone="";newBuyerPlace="";showAddBuyer=false;refresh++}
+                else message="Buyer code already exists. Choose another code."
+            }){Text("Save")}},
+            dismissButton={TextButton(onClick={showAddBuyer=false}){Text("Cancel")}}
+        )
+        deleteSupplierId?.let { id -> AlertDialog(
+            onDismissRequest={deleteSupplierId=null},title={Text("Delete supplier trade?")},
+            text={Text("This also removes its buyer allocations. You can undo this deletion.")},
+            confirmButton={TextButton(onClick={if(db.deleteSupplierTrade(id)){message="Supplier trade and allocations deleted. Undo is available.";refresh++};deleteSupplierId=null}){Text("Delete")}},
+            dismissButton={TextButton(onClick={deleteSupplierId=null}){Text("Cancel")}}
+        )}
+        deleteBuyerNo?.let { no -> AlertDialog(
+            onDismissRequest={deleteBuyerNo=null},title={Text("Delete buyer allocation?")},
+            text={Text("You can undo this deletion.")},
+            confirmButton={TextButton(onClick={if(db.deleteBuyerTrade(no)){message="Buyer allocation deleted. Undo is available.";refresh++};deleteBuyerNo=null}){Text("Delete")}},
+            dismissButton={TextButton(onClick={deleteBuyerNo=null}){Text("Cancel")}}
+        )}
         HorizontalDivider();Text("Supplier trades / unsold weight",style=MaterialTheme.typography.titleLarge)
         trades.forEach{t->ElevatedCard(Modifier.fillMaxWidth()){Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
             Text(t.tradeNo,style=MaterialTheme.typography.titleMedium);Text("${t.date} • ${t.supplier} • ${t.flower}")
             Text("${t.weight} ${t.unit} × ₹${t.price} = ₹${t.total.toLong()}")
             Text("Allocated: ${t.sold} ${t.unit}    Unsold: ${t.unsold} ${t.unit}",color=MaterialTheme.colorScheme.primary)
             Text("R.பற்று ₹${t.arrears} • ${t.notes}")
-            TextButton(onClick={editingSupplierId=t.id;date=t.date;supplier=t.supplier;supplierCode=db.codeByName(t.supplier,"Supplier");flower=t.flower;weight=t.weight.toString();unit=t.unit;price=t.price.toString();arrears=t.arrears.toString();notes=t.notes;message="Editing ${t.tradeNo}"}){Text("Edit")}
+            Row {
+                TextButton(onClick={editingSupplierId=t.id;date=t.date;supplier=t.supplier;supplierCode=db.codeByName(t.supplier,"Supplier");flower=t.flower;weight=t.weight.toString();unit=t.unit;price=t.price.toString();arrears=t.arrears.toString();notes=t.notes;message="Editing ${t.tradeNo}"}){Text("Edit")}
+                TextButton(onClick={deleteSupplierId=t.id}){Text("Delete")}
+            }
         }}}
     }
 }
