@@ -355,17 +355,18 @@ private fun CNNewApp(db: CNDatabase) {
                                     else -> Icons.Default.Home
                                 }, contentDescription = item)
                             },
-                            label = { Text(when (item) {
-                                "Home" -> if (tamil) "முகப்பு" else "Home"
-                                "People" -> if (tamil) "நபர்கள்" else "People"
-                                "Flower" -> if (tamil) "மலர்" else "Flower"
-                                "Billing" -> if (tamil) "பில்" else "Billing"
-                                "Account" -> if (tamil) "தேடல்" else "Account"
-                                "Ledger" -> if (tamil) "கணக்கு" else "Ledger"
-                                "Reports" -> if (tamil) "அறிக்கை" else "Reports"
-                                else -> if (tamil) "Backup" else "Backup"
-                            }),
-                            alwaysShowLabel = true
+                            label = {
+                                Text(when (item) {
+                                    "Home" -> if (tamil) "முகப்பு" else "Home"
+                                    "People" -> if (tamil) "நபர்கள்" else "People"
+                                    "Flower" -> if (tamil) "மலர்" else "Flower"
+                                    "Billing" -> if (tamil) "பில்" else "Billing"
+                                    "Account" -> if (tamil) "தேடல்" else "Account"
+                                    "Ledger" -> if (tamil) "கணக்கு" else "Ledger"
+                                    "Reports" -> if (tamil) "அறிக்கை" else "Reports"
+                                    else -> if (tamil) "Backup" else "Backup"
+                                })
+                            }
                         )
                     }
                 }
@@ -398,6 +399,7 @@ private fun CNNewApp(db: CNDatabase) {
                 )
                 else -> HomePage(tamil, people.size, bills.size, onNavigate = { page = it }, Modifier.padding(padding))
             }
+        }
         restoreCandidate?.let { uri ->
             AlertDialog(
                 onDismissRequest = { restoreCandidate = null },
