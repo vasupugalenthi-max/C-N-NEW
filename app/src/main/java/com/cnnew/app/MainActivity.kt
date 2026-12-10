@@ -17,6 +17,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -324,34 +327,34 @@ private fun CNNewApp(db: CNDatabase) {
                 TextButton(onClick = { tamil = !tamil }) { Text(if (tamil) "தமிழ்" else "EN") }
             }) },
             bottomBar = {
-                NavigationBar {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     listOf("Home", "People", "Flower", "Billing", "Account", "Ledger", "Reports", "Backup").forEach { item ->
-                        NavigationBarItem(
-                            selected = page == item,
-                            onClick = { page = item },
-                            icon = {
-                                Icon(when (item) {
-                                    "People" -> Icons.Default.People
-                                    "Flower" -> Icons.Default.LocalFlorist
-                                    "Billing" -> Icons.Default.ReceiptLong
-                                    "Account" -> Icons.Default.ManageSearch
-                                    "Ledger" -> Icons.Default.AccountBalance
-                                    "Reports" -> Icons.Default.BarChart
-                                    "Backup" -> Icons.Default.CloudUpload
-                                    else -> Icons.Default.Home
-                                }, contentDescription = item)
-                            },
-                            label = { Text(when (item) {
+                        TextButton(onClick = { page = item }) {
+                            Icon(when (item) {
+                                "People" -> Icons.Default.People
+                                "Flower" -> Icons.Default.LocalFlorist
+                                "Billing" -> Icons.Default.ReceiptLong
+                                "Account" -> Icons.Default.ManageSearch
+                                "Ledger" -> Icons.Default.AccountBalance
+                                "Reports" -> Icons.Default.BarChart
+                                "Backup" -> Icons.Default.CloudUpload
+                                else -> Icons.Default.Home
+                            }, contentDescription = item)
+                            Spacer(Modifier.width(4.dp))
+                            Text(when (item) {
                                 "Home" -> if (tamil) "முகப்பு" else "Home"
                                 "People" -> if (tamil) "நபர்கள்" else "People"
-                                "Flower" -> if (tamil) "மலர் பதிவு" else "Flower Input"
+                                "Flower" -> if (tamil) "மலர் பதிவு" else "Flower"
                                 "Billing" -> if (tamil) "பில்லிங்" else "Billing"
                                 "Account" -> if (tamil) "கணக்கு தேடல்" else "Account"
                                 "Ledger" -> if (tamil) "கணக்கு" else "Ledger"
                                 "Reports" -> if (tamil) "அறிக்கை" else "Reports"
                                 else -> if (tamil) "காப்புப்பிரதி" else "Backup"
-                            }) }
-                        )
+                            })
+                        }
                     }
                 }
             }
@@ -415,7 +418,7 @@ private fun BackupPage(
     driveConnected: Boolean,
     modifier: Modifier = Modifier
 ) {
-    Column(modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(if (tamil) "தானியங்கி காப்புப்பிரதி" else "Automatic Backup", style = MaterialTheme.typography.titleLarge)
         Text(if (tamil) "காப்புப்பிரதி போனிலும் Google Drive-லும் சேமிக்கப்படும்." else "Backups are saved on this phone and, after you select a Drive folder, in Google Drive too.")
         Text(if (tamil) "Backup இடம்" else "Google Drive folder")
@@ -514,7 +517,7 @@ private fun AccountLookupPage(tamil: Boolean, db: CNDatabase, modifier: Modifier
     var details by remember { mutableStateOf("") }
     var amount by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
-    Column(modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(if (tamil) "சப்ளையர் / வாங்குபவர் கணக்கு" else "Supplier / Buyer Account", style = MaterialTheme.typography.titleLarge)
         OutlinedTextField(code, { value ->
             code = value
@@ -608,7 +611,7 @@ private fun PeoplePage(tamil: Boolean, people: List<String>, onAdd: (String, Str
         }
         HorizontalDivider()
         Text(if (tamil) "நபர்கள் மற்றும் குறியீடுகள்" else "People and their codes", style = MaterialTheme.typography.titleMedium)
-        LazyColumn { items(people) { Text(it, Modifier.fillMaxWidth().padding(12.dp)) } }
+        people.forEach { person -> Text(person, Modifier.fillMaxWidth().padding(12.dp)) }
     }
 }
 
