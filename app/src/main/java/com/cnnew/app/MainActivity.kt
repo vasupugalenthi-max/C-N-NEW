@@ -29,6 +29,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
+private data class TradeRow(val id:Long,val tradeNo:String,val date:String,val supplier:String,val flower:String,val weight:Double,val unit:String,val price:Double,val total:Double,val arrears:Double,val notes:String,val sold:Double,val unsold:Double)
+
 private class CNDatabase(context: android.content.Context) :
     SQLiteOpenHelper(context, "cnnew.db", null, 7) {
     private val appContext = context
@@ -135,6 +137,30 @@ private class CNDatabase(context: android.content.Context) :
         readableDatabase.rawQuery("SELECT name FROM people WHERE type='Supplier' ORDER BY name", null).use { c -> while(c.moveToNext()) rows.add(c.getString(0)) }
         return rows
     }
+    fun tradeRows(): List<TradeRow> {
+        val rows=mutableListOf<TradeRow>()
+        readableDatabase.rawQuery("SELECT s.id,s.trade_no,s.trade_date,s.supplier,s.flower_name,s.weight,s.unit,s.price,s.total,s.arrears,s.notes,COALESCE((SELECT SUM(b.weight) FROM buyer_trades b WHERE b.supplier_trade_id=s.id),0) FROM supplier_trades s ORDER BY s.id DESC",null).use { c -> while(c.moveToNext()) { val w=c.getDouble(5); val sold=c.getDouble(11); rows.add(TradeRow(c.getLong(0),c.getString(1),c.getString(2),c.getString(3),c.getString(4),w,c.getString(6),c.getDouble(7),c.getDouble(8),c.getDouble(9),c.getString(10),sold,(w-sold).coerceAtLeast(0.0))) } }
+        return rows
+    }
+    fun saveSupplierTrade(date:String,supplier:String,flower:String,weight:Double,unit:String,price:Double,arrears:Double,notes:String):Boolean {
+        if(date.isBlank()||supplier.isBlank()||weight<=0||price<0) return false
+        val n=readableDatabase.rawQuery("SELECT COUNT(*) FROM supplier_trades WHERE trade_date=?",arrayOf(date)).use { c -> if(c.moveToFirst()) c.getInt(0)+1 else 1 }
+        writableDatabase.insertOrThrow("supplier_trades",null,ContentValues().apply { put("trade_no",date+"/S"+String.format(java.util.Locale.US,"%03d",n)); put("trade_date",date); put("supplier",supplier); put("flower_name",flower); put("weight",weight); put("unit",unit); put("price",price); put("total",kotlin.math.floor(weight*price)); put("arrears",arrears); put("notes",notes) })
+        AutoBackup.request(appContext); return true
+    }
+    fun saveBuyerTrade(id:Long,buyer:String,weight:Double,price:Double,arrears:Double,notes:String):String? {
+        if(buyer.isBlank()||weight<=0||price<0) return "வாங்குபவர், எடை, விலையை சரிபார்க்கவும்"
+        val db=writableDatabase; db.beginTransaction()
+        try {
+            var date=""; var remaining=0.0
+            db.rawQuery("SELECT trade_date,weight-COALESCE((SELECT SUM(weight) FROM buyer_trades WHERE supplier_trade_id=?),0) FROM supplier_trades WHERE id=?",arrayOf(id.toString(),id.toString())).use { c -> if(!c.moveToFirst()) return "சப்ளையர் பதிவு இல்லை"; date=c.getString(0); remaining=c.getDouble(1) }
+            if(weight>remaining+0.000001) return "வாங்குபவர் எடை மீதமுள்ள எடையை விட அதிகம். மீதி: $remaining"
+            val n=db.rawQuery("SELECT COUNT(*) FROM buyer_trades WHERE trade_date=?",arrayOf(date)).use { c -> if(c.moveToFirst()) c.getInt(0)+1 else 1 }
+            db.insertOrThrow("buyer_trades",null,ContentValues().apply { put("trade_no",date+"/B"+String.format(java.util.Locale.US,"%03d",n)); put("supplier_trade_id",id); put("trade_date",date); put("buyer",buyer); put("weight",weight); put("price",price); put("total",kotlin.math.ceil(weight*price)); put("arrears",arrears); put("notes",notes) })
+            db.setTransactionSuccessful(); AutoBackup.request(appContext); return null
+        } catch(e:Exception) { return e.message ?: "சேமிக்க முடியவில்லை" } finally { db.endTransaction() }
+    }
+    fun buyerRows(id:Long):List<String> { val r=mutableListOf<String>(); readableDatabase.rawQuery("SELECT trade_no,buyer,weight,price,total,arrears,notes FROM buyer_trades WHERE supplier_trade_id=? ORDER BY id",arrayOf(id.toString())).use { c -> while(c.moveToNext()) r.add(c.getString(0)+" • "+c.getString(1)+" • "+c.getDouble(2)+" × ₹"+c.getDouble(3)+" = ₹"+c.getDouble(4)+" • R.பற்று ₹"+c.getDouble(5)+" • "+c.getString(6)) }; return r }
     fun addBill(person: String, details: String, amount: Double) {
         writableDatabase.insert("bills", null, ContentValues().apply {
             put("person", person); put("details", details); put("amount", amount)
