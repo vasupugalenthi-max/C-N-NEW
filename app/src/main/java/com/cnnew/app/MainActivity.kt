@@ -62,6 +62,30 @@ private class CNDatabase(context: android.content.Context) :
         }
         return false
     }
+    fun deletePerson(code: String): Boolean {
+        val db = writableDatabase
+        db.execSQL("CREATE TABLE IF NOT EXISTS undo_people AS SELECT * FROM people WHERE 0")
+        db.delete("undo_people", null, null)
+        db.execSQL("INSERT INTO undo_people SELECT * FROM people WHERE code=?", arrayOf(code))
+        val deleted = db.delete("people", "code=?", arrayOf(code)) > 0
+        if (deleted) AutoBackup.request(appContext)
+        return deleted
+    }
+    fun undoDeletePerson(): Boolean {
+        val db = writableDatabase
+        val has = db.rawQuery("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='undo_people'", null).use { c -> c.moveToFirst() && c.getInt(0)>0 }
+        if (!has) return false
+        val row = db.rawQuery("SELECT COUNT(*) FROM undo_people", null).use { c -> c.moveToFirst() && c.getInt(0)>0 }
+        if (!row) return false
+        db.execSQL("INSERT OR REPLACE INTO people SELECT * FROM undo_people")
+        db.delete("undo_people", null, null)
+        AutoBackup.request(appContext)
+        return true
+    }
+    fun hasUndoPerson(): Boolean {
+        val has = readableDatabase.rawQuery("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='undo_people'", null).use { c -> c.moveToFirst() && c.getInt(0)>0 }
+        return has && readableDatabase.rawQuery("SELECT COUNT(*) FROM undo_people", null).use { c -> c.moveToFirst() && c.getInt(0)>0 }
+    }
     fun addPerson(code: String, name: String, phone: String, place: String, type: String): Boolean {
         val cleanCode = code.trim()
         readableDatabase.rawQuery("SELECT COUNT(*) FROM people WHERE UPPER(code)=UPPER(?)", arrayOf(cleanCode)).use { c ->
@@ -410,7 +434,7 @@ private fun CNNewApp(db: CNDatabase) {
             }
         ) { padding ->
             when (page) {
-                "People" -> PeoplePage(tamil, peopleDisplay, onAdd = { code, name, phone, place, type ->
+                "People" -> PeoplePage(tamil, peopleDisplay, db, onAdd = { code, name, phone, place, type ->
                     val saved = db.addPerson(code, name, phone, place, type)
                     if (saved) { people = db.people(); peopleDisplay = db.peopleWithType() }
                     saved
@@ -724,13 +748,15 @@ private fun HomePage(tamil: Boolean, people: Int, bills: Int, onNavigate: (Strin
 }
 
 @Composable
-private fun PeoplePage(tamil: Boolean, people: List<String>, onAdd: (String, String, String, String, String) -> Boolean, modifier: Modifier = Modifier) {
+private fun PeoplePage(tamil: Boolean, people: List<String>, db: CNDatabase, onAdd: (String, String, String, String, String) -> Boolean, modifier: Modifier = Modifier) {
     var code by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
     var place by remember { mutableStateOf("") }
     var type by remember { mutableStateOf("Supplier") }
     var message by remember { mutableStateOf("") }
+    var deleteCode by remember { mutableStateOf<String?>(null) }
+    var undoAvailable by remember { mutableStateOf(db.hasUndoPerson()) }
     Column(modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(if (tamil) "நபர் பதிவு" else "Add person", style = MaterialTheme.typography.titleLarge)
         OutlinedTextField(code, { code = it.filter { ch -> ch.isDigit() } }, label = { Text(if (tamil) "குறியீட்டு எண்" else "Code number (1, 2, 3...)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
@@ -758,7 +784,26 @@ private fun PeoplePage(tamil: Boolean, people: List<String>, onAdd: (String, Str
         }
         HorizontalDivider()
         Text(if (tamil) "நபர்கள் மற்றும் குறியீடுகள்" else "People and their codes", style = MaterialTheme.typography.titleMedium)
-        people.forEach { person -> Text(person, Modifier.fillMaxWidth().padding(12.dp)) }
+        if (undoAvailable) OutlinedButton(onClick = {
+            if (db.undoDeletePerson()) { undoAvailable = false; message = "Person restored" }
+        }) { Text("Undo last deletion") }
+        people.forEach { person ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text(person, Modifier.weight(1f).padding(12.dp))
+                TextButton(onClick = { deleteCode = person.substringBefore(" •") }) { Text("Delete") }
+            }
+        }
+        if (deleteCode != null) AlertDialog(
+            onDismissRequest = { deleteCode = null },
+            title = { Text("Delete this person?") },
+            text = { Text("Existing bills and trade records will be preserved. You can undo this deletion.") },
+            confirmButton = { TextButton(onClick = {
+                val codeToDelete = deleteCode
+                if (codeToDelete != null && db.deletePerson(codeToDelete)) { undoAvailable = true; message = "Person deleted. Tap Undo to restore." }
+                deleteCode = null
+            }) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { deleteCode = null }) { Text("Cancel") } }
+        )
     }
 }
 
