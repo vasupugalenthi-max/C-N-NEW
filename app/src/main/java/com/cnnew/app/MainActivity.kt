@@ -17,14 +17,30 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 private class CNDatabase(context: android.content.Context) :
-    SQLiteOpenHelper(context, "cnnew.db", null, 1) {
+    SQLiteOpenHelper(context, "cnnew.db", null, 2) {
     override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE people(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT DEFAULT '')")
+        db.execSQL("CREATE TABLE people(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT DEFAULT '', type TEXT NOT NULL DEFAULT 'Supplier')")
         db.execSQL("CREATE TABLE bills(id INTEGER PRIMARY KEY AUTOINCREMENT, person TEXT NOT NULL, details TEXT, amount REAL NOT NULL, date TEXT DEFAULT CURRENT_TIMESTAMP)")
     }
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
-    fun addPerson(name: String, phone: String) {
-        writableDatabase.insert("people", null, ContentValues().apply { put("name", name); put("phone", phone) })
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE people ADD COLUMN type TEXT NOT NULL DEFAULT 'Supplier'")
+        }
+    }
+    fun addPerson(name: String, phone: String, type: String) {
+        writableDatabase.insert("people", null, ContentValues().apply {
+            put("name", name); put("phone", phone); put("type", type)
+        })
+    }
+    fun peopleWithType(): List<String> {
+        val result = mutableListOf<String>()
+        readableDatabase.rawQuery("SELECT name, phone, type FROM people ORDER BY name", null).use { c ->
+            while (c.moveToNext()) {
+                val phone = c.getString(1) ?: ""
+                result.add("${c.getString(0)} • ${c.getString(2)}" + if (phone.isNotBlank()) " • $phone" else "")
+            }
+        }
+        return result
     }
     fun people(): List<String> {
         val result = mutableListOf<String>()
@@ -97,6 +113,7 @@ private fun CNNewApp(db: CNDatabase) {
     var page by remember { mutableStateOf("Home") }
     var tamil by remember { mutableStateOf(false) }
     var people by remember { mutableStateOf(db.people()) }
+    var peopleDisplay by remember { mutableStateOf(db.peopleWithType()) }
     var bills by remember { mutableStateOf(db.bills()) }
     val title = if (tamil) "C.N NEW" else "C.N NEW"
     MaterialTheme {
@@ -132,8 +149,8 @@ private fun CNNewApp(db: CNDatabase) {
             }
         ) { padding ->
             when (page) {
-                "People" -> PeoplePage(tamil, people, onAdd = { name, phone ->
-                    db.addPerson(name, phone); people = db.people()
+                "People" -> PeoplePage(tamil, peopleDisplay, onAdd = { name, phone, type ->
+                    db.addPerson(name, phone, type); people = db.people(); peopleDisplay = db.peopleWithType()
                 }, Modifier.padding(padding))
                 "Billing" -> BillingPage(tamil, people, bills, onSave = { person, details, amount ->
                     db.addBill(person, details, amount); bills = db.bills()
@@ -165,14 +182,22 @@ private fun HomePage(tamil: Boolean, people: Int, bills: Int, modifier: Modifier
 }
 
 @Composable
-private fun PeoplePage(tamil: Boolean, people: List<String>, onAdd: (String, String) -> Unit, modifier: Modifier = Modifier) {
+private fun PeoplePage(tamil: Boolean, people: List<String>, onAdd: (String, String, String) -> Unit, modifier: Modifier = Modifier) {
     var name by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
+    var type by remember { mutableStateOf("Supplier") }
     Column(modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(if (tamil) "நபர் பதிவு" else "Add person", style = MaterialTheme.typography.titleLarge)
         OutlinedTextField(name, { name = it }, label = { Text(if (tamil) "பெயர்" else "Name") }, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(phone, { phone = it }, label = { Text(if (tamil) "தொலைபேசி" else "Phone") }, modifier = Modifier.fillMaxWidth())
-        Button(onClick = { if (name.isNotBlank()) { onAdd(name.trim(), phone.trim()); name = ""; phone = "" } }, modifier = Modifier.fillMaxWidth()) {
+        Text(if (tamil) "வகை / Type" else "Person type", style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            FilterChip(selected = type == "Supplier", onClick = { type = "Supplier" },
+                label = { Text(if (tamil) "சப்ளையர்" else "Supplier") })
+            FilterChip(selected = type == "Buyer", onClick = { type = "Buyer" },
+                label = { Text(if (tamil) "வாங்குபவர்" else "Buyer") })
+        }
+        Button(onClick = { if (name.isNotBlank()) { onAdd(name.trim(), phone.trim(), type); name = ""; phone = "" } }, modifier = Modifier.fillMaxWidth()) {
             Text(if (tamil) "சேமி" else "Save")
         }
         HorizontalDivider()
