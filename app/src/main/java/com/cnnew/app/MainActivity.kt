@@ -4,6 +4,12 @@ import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.os.Bundle
+import android.net.Uri
+import android.database.sqlite.SQLiteDatabase as AndroidSQLiteDatabase
+import java.io.File
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
@@ -18,6 +24,7 @@ import androidx.compose.ui.unit.dp
 
 private class CNDatabase(context: android.content.Context) :
     SQLiteOpenHelper(context, "cnnew.db", null, 4) {
+    private val appContext = context
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE people(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT DEFAULT '', type TEXT NOT NULL DEFAULT 'Supplier', code TEXT NOT NULL DEFAULT '')")
         db.execSQL("CREATE TABLE bills(id INTEGER PRIMARY KEY AUTOINCREMENT, person TEXT NOT NULL, details TEXT, amount REAL NOT NULL, date TEXT DEFAULT CURRENT_TIMESTAMP)")
@@ -147,6 +154,35 @@ private class CNDatabase(context: android.content.Context) :
             "Flower purchase total: ₹${"%.2f".format(flowerTotal())}",
             "Records are stored locally on this phone"
         )
+    }
+    fun backupTo(uri: Uri) {
+        writableDatabase.rawQuery("PRAGMA wal_checkpoint(FULL)", null).use { cursor -> while (cursor.moveToNext()) { } }
+        close()
+        val source = appContext.getDatabasePath("cnnew.db")
+        val output = appContext.contentResolver.openOutputStream(uri, "w") ?: throw IllegalStateException("Could not open backup destination")
+        output.use { stream -> source.inputStream().use { it.copyTo(stream) } }
+    }
+
+    fun restoreFrom(uri: Uri) {
+        val temp = File(appContext.cacheDir, "cnnew-restore.db")
+        val input = appContext.contentResolver.openInputStream(uri) ?: throw IllegalStateException("Could not open selected backup")
+        input.use { stream -> temp.outputStream().use { stream.copyTo(it) } }
+        val checkDb = AndroidSQLiteDatabase.openDatabase(temp.absolutePath, null, AndroidSQLiteDatabase.OPEN_READONLY)
+        try {
+            checkDb.rawQuery("PRAGMA integrity_check", null).use { cursor ->
+                if (!cursor.moveToFirst() || cursor.getString(0) != "ok") throw IllegalArgumentException("This backup file is damaged")
+            }
+            val required = setOf("people", "bills", "flower_entries")
+            val found = mutableSetOf<String>()
+            checkDb.rawQuery("SELECT name FROM sqlite_master WHERE type='table'", null).use { cursor -> while (cursor.moveToNext()) found.add(cursor.getString(0)) }
+            if (!found.containsAll(required)) throw IllegalArgumentException("This is not a C.N NEW backup")
+        } finally { checkDb.close() }
+        close()
+        val target = appContext.getDatabasePath("cnnew.db")
+        File(target.absolutePath + "-wal").delete()
+        File(target.absolutePath + "-shm").delete()
+        temp.copyTo(target, overwrite = true)
+        temp.delete()
     }
 }
 
