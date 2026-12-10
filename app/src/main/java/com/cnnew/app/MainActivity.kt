@@ -147,6 +147,7 @@ private fun PeoplePage(tamil: Boolean, people: List<String>, onAdd: (String, Str
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun BillingPage(tamil: Boolean, people: List<String>, bills: List<String>, onSave: (String, String, Double) -> Unit, modifier: Modifier = Modifier) {
     var person by remember { mutableStateOf("") }
