@@ -76,7 +76,7 @@ private class CNDatabase(context: android.content.Context) :
                 val displayName = c.getString(0)
                 val personType = c.getString(2)
                 val place = c.getString(4) ?: ""
-                result.add(code + " • " + displayName + " • " + personType + if (phone.isNotBlank()) " • " + phone else "" + if (place.isNotBlank()) " • " + place else "")
+                result.add(code + " • " + displayName + " • " + personType + (if (phone.isNotBlank()) " • " + phone else "") + (if (place.isNotBlank()) " • " + place else ""))
             }
         }
         return result
@@ -297,7 +297,8 @@ private fun CNNewApp(db: CNDatabase) {
 private fun BackupPage(tamil: Boolean, message: String, onBackup: () -> Unit, onRestore: () -> Unit, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text(if (tamil) "Google Drive காப்புப்பிரதி" else "Google Drive Backup", style = MaterialTheme.typography.titleLarge)
-        Text(if (tamil) "உங்கள் Gmail கணக்கைத் தேர்ந்தெடுத்து பதிவுகளை Google Drive-ல் சேமிக்கவும்." else "Choose Google Drive and the Gmail account where you want to keep your C.N NEW records.")
+        Text(if (tamil) "Google Drive திறந்ததும் உங்கள் Gmail கணக்கைத் தேர்ந்தெடுக்கவும். தேவையெனில் முதலில் Google கணக்கில் Sign in செய்யவும்." else "When Google Drive opens, choose your Gmail/Google account. If asked, sign in to Google there first. C.N NEW will not ask for or store your Gmail password.")
+        Text(if (tamil) "Backup செய்வது: 1. கீழே உள்ள Backup பொத்தானை அழுத்தவும். 2. Google Drive-ஐத் தேர்ந்தெடுக்கவும். 3. சரியான Gmail கணக்கைத் தேர்ந்தெடுக்கவும். 4. கோப்பைச் சேமிக்கவும்." else "BACKUP STEPS\n1. Tap Back up to Google Drive.\n2. Choose Google Drive in the save screen.\n3. Select the correct Google account if prompted.\n4. Choose a folder and tap Save.")
         Button(onClick = onBackup, modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Default.CloudUpload, contentDescription = null)
             Spacer(Modifier.width(8.dp))
@@ -308,7 +309,7 @@ private fun BackupPage(tamil: Boolean, message: String, onBackup: () -> Unit, on
             Spacer(Modifier.width(8.dp))
             Text(if (tamil) "Backup-ஐ Restore செய்" else "Restore from backup")
         }
-        Text(if (tamil) "Drive திறந்ததும் சரியான Gmail கணக்கைத் தேர்ந்தெடுக்கவும். Restore செய்தால் தற்போதைய பதிவுகள் மாற்றப்படும்." else "Choose the correct Gmail account when Drive opens. Restoring replaces the current records after confirmation.")
+        Text(if (tamil) "Restore: Drive-ல் உள்ள backup .db கோப்பைத் தேர்ந்தெடுக்கவும். உறுதிப்படுத்திய பிறகு இந்த போனில் உள்ள பதிவுகள் backup பதிவுகளால் மாற்றப்படும். App password அமைப்பை பின்னர் சேர்க்கலாம்." else "RESTORE STEPS\nChoose your saved C.N NEW .db backup from Google Drive. Confirm only when you want to replace this phone's current records. App-opening password protection can be added later; it is not enabled now.")
         if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.primary)
     }
 }
