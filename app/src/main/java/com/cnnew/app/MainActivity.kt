@@ -215,6 +215,13 @@ private class CNDatabase(context: android.content.Context) :
             db.setTransactionSuccessful(); AutoBackup.request(appContext); return null
         } catch(e:Exception) { return e.message ?: "சேமிக்க முடியவில்லை" } finally { db.endTransaction() }
     }
+    fun buyerEditRows(id:Long):List<List<String>> {
+        val out=mutableListOf<List<String>>()
+        readableDatabase.rawQuery("SELECT trade_no,buyer,weight,price,arrears,notes FROM buyer_trades WHERE supplier_trade_id=? ORDER BY id",arrayOf(id.toString())).use { c ->
+            while(c.moveToNext()) out.add(listOf(c.getString(0),c.getString(1),c.getDouble(2).toString(),c.getDouble(3).toString(),c.getDouble(4).toString(),c.getString(5)))
+        }
+        return out
+    }
     fun buyerRows(id:Long):List<String> { val r=mutableListOf<String>(); readableDatabase.rawQuery("SELECT trade_no,buyer,weight,price,total,arrears,notes FROM buyer_trades WHERE supplier_trade_id=? ORDER BY id",arrayOf(id.toString())).use { c -> while(c.moveToNext()) r.add(c.getString(0)+" • "+c.getString(1)+" • "+c.getDouble(2)+" × ₹"+c.getDouble(3)+" = ₹"+c.getDouble(4)+" • R.பற்று ₹"+c.getDouble(5)+" • "+c.getString(6)) }; return r }
     fun updateBuyerTrade(tradeNo:String,buyer:String,weight:Double,price:Double,arrears:Double,notes:String):String? {
         if(buyer.isBlank()||weight<=0||price<0) return "Check buyer, weight and price"
@@ -631,6 +638,7 @@ private fun TradesManagementPage(tamil: Boolean, db: CNDatabase, modifier: Modif
     var selectedId by remember { mutableStateOf<Long?>(null) }; var buyer by remember { mutableStateOf("") }
     var buyerWeight by remember { mutableStateOf("") }; var buyerPrice by remember { mutableStateOf("") }
     var buyerArrears by remember { mutableStateOf("") }; var buyerNotes by remember { mutableStateOf("") }
+    var editingBuyerTradeNo by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf("") }; var refresh by remember { mutableIntStateOf(0) }
     val suppliers=db.suppliers(); val buyers=db.buyers(); val trades=remember(refresh){db.tradeRows()}
     var editingSupplierId by remember { mutableStateOf<Long?>(null) }
@@ -687,11 +695,20 @@ private fun TradesManagementPage(tamil: Boolean, db: CNDatabase, modifier: Modif
             Text("Remaining: ${chosen.unsold} ${chosen.unit}")
             Button(onClick={
                 if(buyers.isEmpty()) message="Add Buyer in People first."
-                else {val err=db.saveBuyerTrade(chosen.id,buyer,bq,bp,buyerArrears.toDoubleOrNull()?:0.0,buyerNotes)
+                else if(editingBuyerTradeNo!=null) {
+                    val err=db.updateBuyerTrade(editingBuyerTradeNo!!,buyer,bq,bp,buyerArrears.toDoubleOrNull()?:0.0,buyerNotes)
+                    if(err==null){message="Buyer trade updated";editingBuyerTradeNo=null;buyerWeight="";buyerPrice="";buyerArrears="";buyerNotes="";refresh++}else message=err
+                } else {val err=db.saveBuyerTrade(chosen.id,buyer,bq,bp,buyerArrears.toDoubleOrNull()?:0.0,buyerNotes)
                     if(err==null){message="Buyer trade saved";buyerWeight="";buyerPrice="";buyerArrears="";buyerNotes="";refresh++}else message=err}
-            },modifier=Modifier.fillMaxWidth(),enabled=buyers.isNotEmpty()){Text("Save buyer trade")}
+            },modifier=Modifier.fillMaxWidth(),enabled=buyers.isNotEmpty()){Text(if(editingBuyerTradeNo!=null)"Save changes" else "Save buyer trade")}
+            if(editingBuyerTradeNo!=null) TextButton(onClick={editingBuyerTradeNo=null;buyerWeight="";buyerPrice="";buyerArrears="";buyerNotes=""}){Text("Cancel edit")}
             Text("Buyer allocations",style=MaterialTheme.typography.titleMedium)
-            db.buyerRows(chosen.id).forEach{Text(it,Modifier.padding(vertical=4.dp))}
+            db.buyerEditRows(chosen.id).forEach{row->
+                ElevatedCard(Modifier.fillMaxWidth()){Column(Modifier.padding(8.dp)){
+                    Text(db.buyerRows(chosen.id).firstOrNull{it.startsWith(row[0])}?:row[0])
+                    TextButton(onClick={editingBuyerTradeNo=row[0];buyer=row[1];buyerWeight=row[2];buyerPrice=row[3];buyerArrears=row[4];buyerNotes=row[5];message="Editing ${row[0]}"}){Text("Edit")}
+                }}
+            }
         } else Text("Save a supplier trade first.")
         HorizontalDivider();Text("Supplier trades / unsold weight",style=MaterialTheme.typography.titleLarge)
         trades.forEach{t->ElevatedCard(Modifier.fillMaxWidth()){Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
