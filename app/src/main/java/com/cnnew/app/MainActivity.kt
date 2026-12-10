@@ -335,34 +335,38 @@ private fun CNNewApp(db: CNDatabase) {
                 TextButton(onClick = { tamil = !tamil }) { Text(if (tamil) "தமிழ்" else "EN") }
             }) },
             bottomBar = {
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                NavigationBar(
+                    windowInsets = WindowInsets.navigationBars,
+                    tonalElevation = 4.dp
                 ) {
                     listOf("Home", "People", "Flower", "Billing", "Account", "Ledger", "Reports", "Backup").forEach { item ->
-                        TextButton(onClick = { page = item }) {
-                            Icon(when (item) {
-                                "People" -> Icons.Default.People
-                                "Flower" -> Icons.Default.LocalFlorist
-                                "Billing" -> Icons.Default.ReceiptLong
-                                "Account" -> Icons.Default.ManageSearch
-                                "Ledger" -> Icons.Default.AccountBalance
-                                "Reports" -> Icons.Default.BarChart
-                                "Backup" -> Icons.Default.CloudUpload
-                                else -> Icons.Default.Home
-                            }, contentDescription = item)
-                            Spacer(Modifier.width(4.dp))
-                            Text(when (item) {
+                        NavigationBarItem(
+                            selected = page == item,
+                            onClick = { page = item },
+                            icon = {
+                                Icon(when (item) {
+                                    "People" -> Icons.Default.People
+                                    "Flower" -> Icons.Default.LocalFlorist
+                                    "Billing" -> Icons.Default.ReceiptLong
+                                    "Account" -> Icons.Default.ManageSearch
+                                    "Ledger" -> Icons.Default.AccountBalance
+                                    "Reports" -> Icons.Default.BarChart
+                                    "Backup" -> Icons.Default.CloudUpload
+                                    else -> Icons.Default.Home
+                                }, contentDescription = item)
+                            },
+                            label = { Text(when (item) {
                                 "Home" -> if (tamil) "முகப்பு" else "Home"
                                 "People" -> if (tamil) "நபர்கள்" else "People"
-                                "Flower" -> if (tamil) "மலர் பதிவு" else "Flower"
-                                "Billing" -> if (tamil) "பில்லிங்" else "Billing"
-                                "Account" -> if (tamil) "கணக்கு தேடல்" else "Account"
+                                "Flower" -> if (tamil) "மலர்" else "Flower"
+                                "Billing" -> if (tamil) "பில்" else "Billing"
+                                "Account" -> if (tamil) "தேடல்" else "Account"
                                 "Ledger" -> if (tamil) "கணக்கு" else "Ledger"
                                 "Reports" -> if (tamil) "அறிக்கை" else "Reports"
-                                else -> if (tamil) "காப்புப்பிரதி" else "Backup"
-                            })
-                        }
+                                else -> if (tamil) "Backup" else "Backup"
+                            }),
+                            alwaysShowLabel = true
+                        )
                     }
                 }
             }
@@ -392,7 +396,7 @@ private fun CNNewApp(db: CNDatabase) {
                     AutoBackup.hasDriveFolder(context),
                     Modifier.padding(padding)
                 )
-                else -> HomePage(tamil, people.size, bills.size, Modifier.padding(padding))
+                else -> HomePage(tamil, people.size, bills.size, onNavigate = { page = it }, Modifier.padding(padding))
             }
         restoreCandidate?.let { uri ->
             AlertDialog(
@@ -567,8 +571,17 @@ private fun AccountLookupPage(tamil: Boolean, db: CNDatabase, modifier: Modifier
 }
 
 @Composable
-private fun HomePage(tamil: Boolean, people: Int, bills: Int, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+private fun HomePage(tamil: Boolean, people: Int, bills: Int, onNavigate: (String) -> Unit, modifier: Modifier = Modifier) {
+    val sections = listOf(
+        Triple("People", if (tamil) "நபர்கள்" else "People", Icons.Default.People),
+        Triple("Flower", if (tamil) "மலர் பதிவு" else "Flower input", Icons.Default.LocalFlorist),
+        Triple("Billing", if (tamil) "பில்லிங்" else "Billing", Icons.Default.ReceiptLong),
+        Triple("Account", if (tamil) "கணக்கு தேடல்" else "Account lookup", Icons.Default.ManageSearch),
+        Triple("Ledger", if (tamil) "கணக்கு" else "Ledger", Icons.Default.AccountBalance),
+        Triple("Reports", if (tamil) "அறிக்கைகள்" else "Reports", Icons.Default.BarChart),
+        Triple("Backup", if (tamil) "காப்புப்பிரதி" else "Backup", Icons.Default.CloudUpload)
+    )
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(if (tamil) "கமிஷன் நோட்டு" else "Commission Note Book", style = MaterialTheme.typography.headlineSmall)
         Text(if (tamil) "வணக்கம்" else "Welcome", style = MaterialTheme.typography.titleMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -579,7 +592,21 @@ private fun HomePage(tamil: Boolean, people: Int, bills: Int, modifier: Modifier
                 Text(if (tamil) "பதிவுகள்" else "Entries"); Text("$bills", style = MaterialTheme.typography.headlineMedium)
             } }
         }
-        Text(if (tamil) "கீழே உள்ள பட்டியலில் இருந்து ஒரு பகுதியைத் தேர்ந்தெடுக்கவும்." else "Choose a section from the bottom navigation.")
+        Text(if (tamil) "ஒரு பகுதியைத் தேர்ந்தெடுக்கவும்" else "Open a section", style = MaterialTheme.typography.titleMedium)
+        sections.chunked(2).forEach { pair ->
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                pair.forEach { (destination, label, icon) ->
+                    ElevatedCard(onClick = { onNavigate(destination) }, modifier = Modifier.weight(1f)) {
+                        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Spacer(Modifier.width(10.dp))
+                            Text(label, style = MaterialTheme.typography.titleSmall)
+                        }
+                    }
+                }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
         Text(if (tamil) "குறிப்பு: இது ஆரம்ப கட்டம். அசல் செயலியின் கணக்கீட்டு விதிகள் அடுத்த கட்டத்தில் சேர்க்கப்படும்." else "Foundation build: original app calculations and detailed screens are still to be implemented.")
     }
 }
