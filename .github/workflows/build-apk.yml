@@ -1,4 +1,4 @@
-name: Build C.N NEW signed APK
+name: Build C.N NEW APK
 on:
   workflow_dispatch:
   push:
@@ -20,27 +20,30 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
-      - name: Prepare signing key
+      - name: Build APK (signed release when signing secrets exist; otherwise debug)
+        id: apk
         env:
           CNNEW_KEYSTORE_BASE64: ${{ secrets.CNNEW_KEYSTORE_BASE64 }}
-        run: |
-          test -n "$CNNEW_KEYSTORE_BASE64" || { echo "Missing CNNEW_KEYSTORE_BASE64 repository secret"; exit 1; }
-          echo "$CNNEW_KEYSTORE_BASE64" | base64 --decode > app/cnnew-release.jks
-      - name: Build signed release APK
-        env:
           CNNEW_KEYSTORE_PASSWORD: ${{ secrets.CNNEW_KEYSTORE_PASSWORD }}
           CNNEW_KEY_ALIAS: ${{ secrets.CNNEW_KEY_ALIAS }}
           CNNEW_KEY_PASSWORD: ${{ secrets.CNNEW_KEY_PASSWORD }}
         run: |
-          test -n "$CNNEW_KEYSTORE_PASSWORD" || { echo "Missing CNNEW_KEYSTORE_PASSWORD repository secret"; exit 1; }
-          test -n "$CNNEW_KEY_ALIAS" || { echo "Missing CNNEW_KEY_ALIAS repository secret"; exit 1; }
-          test -n "$CNNEW_KEY_PASSWORD" || { echo "Missing CNNEW_KEY_PASSWORD repository secret"; exit 1; }
-          gradle :app:assembleRelease
-      - name: Upload signed APK
+          if [ -n "$CNNEW_KEYSTORE_BASE64" ] && [ -n "$CNNEW_KEYSTORE_PASSWORD" ] && [ -n "$CNNEW_KEY_ALIAS" ] && [ -n "$CNNEW_KEY_PASSWORD" ]; then
+            echo "$CNNEW_KEYSTORE_BASE64" | base64 --decode > app/cnnew-release.jks
+            gradle :app:assembleRelease
+            echo "apk_path=app/build/outputs/apk/release/app-release.apk" >> "$GITHUB_OUTPUT"
+            echo "apk_name=C-N-NEW-signed-release-APK" >> "$GITHUB_OUTPUT"
+          else
+            echo "Signing secrets are not configured; creating an installable debug APK for testing."
+            gradle :app:assembleDebug
+            echo "apk_path=app/build/outputs/apk/debug/app-debug.apk" >> "$GITHUB_OUTPUT"
+            echo "apk_name=C-N-NEW-debug-APK" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: C-N-NEW-signed-release-APK
-          path: app/build/outputs/apk/release/app-release.apk
+          name: ${{ steps.apk.outputs.apk_name }}
+          path: ${{ steps.apk.outputs.apk_path }}
           if-no-files-found: error
       - name: Remove signing key
         if: always()
