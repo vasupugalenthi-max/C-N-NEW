@@ -502,13 +502,13 @@ private fun BackupPage(
     }
 }
 
-private val flowerNames = listOf("Malli", "Mullai", "Jaathi Malli", "Kanakambaram", "Rose", "Arali", "Samanthi", "Sampangi", "Vadamalli", "Kozhi Kondai", "Marikozhundhu", "Thulasi", "Lotus", "Panneer Rose", "Sevvanthi")
+private val flowerNames = listOf("மல்லிகை", "முல்லை", "ஜாதி மல்லி", "கனகாம்பரம்", "ரோஜா", "அரளி", "செவ்வந்தி", "சம்பங்கி", "வடமல்லி", "கோழிக்கொண்டை", "மரிக்கொழுந்து", "துளசி", "தாமரை", "பன்னீர் ரோஜா", "சேவந்தி")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FlowerInputPage(tamil: Boolean, farmers: List<String>, entries: List<String>,
     onSave: (String, String, Int, String, Double, String, Double) -> Unit, modifier: Modifier = Modifier) {
-    var date by remember { mutableStateOf(java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())) }
+    var date by remember { mutableStateOf(java.text.SimpleDateFormat("dd.MM.yyyy", java.util.Locale.US).format(java.util.Date())) }
     var farmer by remember { mutableStateOf("") }
     var farmerExpanded by remember { mutableStateOf(false) }
     var flowerNo by remember { mutableIntStateOf(1) }
@@ -518,8 +518,8 @@ private fun FlowerInputPage(tamil: Boolean, farmers: List<String>, entries: List
     val qty = quantity.toDoubleOrNull() ?: 0.0
     val price = rate.toDoubleOrNull() ?: 0.0
     Column(modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-        Text(if (tamil) "மலர் வரவு பதிவு" else "Flower Input", style = MaterialTheme.typography.titleLarge)
-        OutlinedTextField(date, { date = it }, label = { Text(if (tamil) "தேதி (YYYY-MM-DD)" else "Date (YYYY-MM-DD)") }, modifier = Modifier.fillMaxWidth())
+        Text(if (tamil) "வர்த்தகங்கள்" else "Trades", style = MaterialTheme.typography.titleLarge)
+        OutlinedTextField(date, { date = it }, label = { Text(if (tamil) "தேதி (DD.MM.YYYY)" else "Date (DD.MM.YYYY)") }, modifier = Modifier.fillMaxWidth())
         if (farmers.isNotEmpty()) {
             ExposedDropdownMenuBox(expanded = farmerExpanded, onExpandedChange = { farmerExpanded = !farmerExpanded }) {
                 OutlinedTextField(farmer, { farmer = it }, readOnly = true, label = { Text(if (tamil) "விவசாயி / Supplier" else "Farmer / Supplier") },
@@ -544,15 +544,15 @@ private fun FlowerInputPage(tamil: Boolean, farmers: List<String>, entries: List
             FilterChip(selected = unit == "gram", onClick = { unit = "gram" }, label = { Text(if (tamil) "கிராம்" else "Gram") })
         }
         OutlinedTextField(rate, { rate = it }, label = { Text(if (tamil) "ஒரு அலகு விலை (₹)" else "Rate per $unit (₹)") }, modifier = Modifier.fillMaxWidth())
-        ElevatedCard(Modifier.fillMaxWidth()) { Text((if (tamil) "மொத்தம்: ₹" else "Total: ₹") + "%.2f".format(qty * price), Modifier.padding(16.dp), style = MaterialTheme.typography.titleLarge) }
+        ElevatedCard(Modifier.fillMaxWidth()) { Text((if (tamil) "மொத்த தொகை: ₹" else "Total: ₹") + "%.0f".format(kotlin.math.floor(qty * price)), Modifier.padding(16.dp), style = MaterialTheme.typography.titleLarge) }
         Button(onClick = {
             if (farmer.isNotBlank() && date.isNotBlank() && qty > 0 && price >= 0) {
                 onSave(date.trim(), farmer.trim(), flowerNo, flowerNames[flowerNo-1], qty, unit, price)
                 quantity = ""; rate = ""
             }
-        }, modifier = Modifier.fillMaxWidth()) { Text(if (tamil) "மலர் பதிவை சேமி" else "Save flower entry") }
+        }, modifier = Modifier.fillMaxWidth()) { Text(if (tamil) "சப்ளையர் வர்த்தகத்தை சேமி" else "Save supplier trade") }
         HorizontalDivider()
-        Text(if (tamil) "சமீபத்திய மலர் பதிவுகள்" else "Recent flower entries", style = MaterialTheme.typography.titleMedium)
+        Text(if (tamil) "சமீபத்திய வர்த்தகங்கள்" else "Recent trades", style = MaterialTheme.typography.titleMedium)
         LazyColumn { items(entries) { Text(it, Modifier.fillMaxWidth().padding(vertical = 8.dp)) } }
     }
 }
