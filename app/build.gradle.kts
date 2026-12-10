@@ -3,6 +3,10 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+val cnnewStorePassword = System.getenv("CNNEW_KEYSTORE_PASSWORD") ?: ""
+val cnnewKeyPassword = System.getenv("CNNEW_KEY_PASSWORD") ?: ""
+val cnnewKeyAlias = System.getenv("CNNEW_KEY_ALIAS") ?: "cnnew"
+
 android {
     namespace = "com.cnnew.app"
     compileSdk = 36
@@ -19,6 +23,20 @@ android {
     }
     kotlinOptions {
         jvmTarget = "17"
+    }
+    signingConfigs {
+        create("release") {
+            storeFile = file("cnnew-release.jks")
+            storePassword = cnnewStorePassword
+            keyAlias = cnnewKeyAlias
+            keyPassword = cnnewKeyPassword
+        }
+    }
+    buildTypes {
+        getByName("release") {
+            signingConfig = signingConfigs.getByName("release")
+            isMinifyEnabled = false
+        }
     }
     buildFeatures { compose = true }
 }
