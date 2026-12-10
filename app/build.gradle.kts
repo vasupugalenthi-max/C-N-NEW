@@ -11,11 +11,11 @@ android {
     namespace = "com.cnnew.app"
     compileSdk = 36
     defaultConfig {
-        applicationId = "com.cnnew.app.safeinstall"
+        applicationId = "com.cnnew.app.testbuild64"
         minSdk = 23
         targetSdk = 36
-        versionCode = 5
-        versionName = "1.4-safe-test"
+        versionCode = 6
+        versionName = "1.5-safe-test"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
