@@ -86,6 +86,19 @@ private class CNDatabase(context: android.content.Context) :
         val has = readableDatabase.rawQuery("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='undo_people'", null).use { c -> c.moveToFirst() && c.getInt(0)>0 }
         return has && readableDatabase.rawQuery("SELECT COUNT(*) FROM undo_people", null).use { c -> c.moveToFirst() && c.getInt(0)>0 }
     }
+    fun updatePerson(oldCode: String, code: String, name: String, phone: String, place: String, type: String): Boolean {
+        if (name.isBlank() || code.isBlank()) return false
+        val db = writableDatabase
+        db.rawQuery("SELECT COUNT(*) FROM people WHERE UPPER(code)=UPPER(?) AND code<>?", arrayOf(code.trim(), oldCode)).use { c ->
+            if (c.moveToFirst() && c.getInt(0) > 0) return false
+        }
+        val changed = db.update("people", ContentValues().apply {
+            put("code", code.trim()); put("name", name.trim()); put("phone", phone.trim())
+            put("place", place.trim()); put("type", type)
+        }, "code=?", arrayOf(oldCode)) > 0
+        if (changed) AutoBackup.request(appContext)
+        return changed
+    }
     fun addPerson(code: String, name: String, phone: String, place: String, type: String): Boolean {
         val cleanCode = code.trim()
         readableDatabase.rawQuery("SELECT COUNT(*) FROM people WHERE UPPER(code)=UPPER(?)", arrayOf(cleanCode)).use { c ->
