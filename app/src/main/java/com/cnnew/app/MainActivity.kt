@@ -23,7 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 private class CNDatabase(context: android.content.Context) :
-    SQLiteOpenHelper(context, "cnnew.db", null, 4) {
+    SQLiteOpenHelper(context, "cnnew.db", null, 5) {
     private val appContext = context
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE people(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT DEFAULT '', type TEXT NOT NULL DEFAULT 'Supplier', code TEXT NOT NULL DEFAULT '')")
@@ -37,20 +37,21 @@ private class CNDatabase(context: android.content.Context) :
             db.execSQL("ALTER TABLE people ADD COLUMN code TEXT NOT NULL DEFAULT ''")
             db.execSQL("UPDATE people SET code = CASE WHEN type='Buyer' THEN 'B' ELSE 'S' END || printf('%04d', id)")
         }
+        if (oldVersion < 5) db.execSQL("ALTER TABLE people ADD COLUMN place TEXT NOT NULL DEFAULT ''")
     }
-    fun addPerson(name: String, phone: String, type: String, code: String): Boolean {
+    fun addPerson(code: String, name: String, phone: String, place: String, type: String): Boolean {
         val cleanCode = code.trim()
         readableDatabase.rawQuery("SELECT COUNT(*) FROM people WHERE UPPER(code)=UPPER(?)", arrayOf(cleanCode)).use { c ->
             if (c.moveToFirst() && c.getInt(0) > 0) return false
         }
         writableDatabase.insertOrThrow("people", null, ContentValues().apply {
-            put("name", name); put("phone", phone); put("type", type); put("code", cleanCode)
+            put("name", name); put("phone", phone); put("type", type); put("code", cleanCode); put("place", place)
         })
         return true
     }
     fun accountByCode(code: String): List<String>? {
-        readableDatabase.rawQuery("SELECT name, phone, type, code FROM people WHERE UPPER(code)=UPPER(?)", arrayOf(code.trim())).use { c ->
-            if (c.moveToFirst()) return listOf(c.getString(0), c.getString(1) ?: "", c.getString(2), c.getString(3))
+        readableDatabase.rawQuery("SELECT name, phone, type, code, place FROM people WHERE code=?", arrayOf(code.trim())).use { c ->
+            if (c.moveToFirst()) return listOf(c.getString(0), c.getString(1) ?: "", c.getString(2), c.getString(3), c.getString(4) ?: "")
         }
         return null
     }
@@ -68,13 +69,14 @@ private class CNDatabase(context: android.content.Context) :
     }
     fun peopleWithType(): List<String> {
                 val result = mutableListOf<String>()
-        readableDatabase.rawQuery("SELECT name, phone, type, code FROM people ORDER BY name", null).use { c ->
+        readableDatabase.rawQuery("SELECT name, phone, type, code, place FROM people ORDER BY name", null).use { c ->
             while (c.moveToNext()) {
                 val phone = c.getString(1) ?: ""
                 val code = c.getString(3) ?: ""
                 val displayName = c.getString(0)
                 val personType = c.getString(2)
-                result.add(code + " • " + displayName + " • " + personType + if (phone.isNotBlank()) " • " + phone else "")
+                val place = c.getString(4) ?: ""
+                result.add(code + " • " + displayName + " • " + personType + if (phone.isNotBlank()) " • " + phone else "" + if (place.isNotBlank()) " • " + place else "")
             }
         }
         return result
@@ -254,8 +256,8 @@ private fun CNNewApp(db: CNDatabase) {
             }
         ) { padding ->
             when (page) {
-                "People" -> PeoplePage(tamil, peopleDisplay, onAdd = { name, phone, type, code ->
-                    val saved = db.addPerson(name, phone, type, code)
+                "People" -> PeoplePage(tamil, peopleDisplay, onAdd = { code, name, phone, place, type ->
+                    val saved = db.addPerson(code, name, phone, place, type)
                     if (saved) { people = db.people(); peopleDisplay = db.peopleWithType() }
                     saved
                 }, Modifier.padding(padding))
@@ -377,7 +379,10 @@ private fun AccountLookupPage(tamil: Boolean, db: CNDatabase, modifier: Modifier
     var message by remember { mutableStateOf("") }
     Column(modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(if (tamil) "சப்ளையர் / வாங்குபவர் கணக்கு" else "Supplier / Buyer Account", style = MaterialTheme.typography.titleLarge)
-        OutlinedTextField(code, { code = it.uppercase(); account = null }, label = { Text(if (tamil) "குறியீட்டு எண்" else "Enter code (S0001 / B0001)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(code, { value ->
+            code = value
+            account = db.accountByCode(value)?.also { found -> history = db.billsForPerson(found[0]); balance = db.balanceForPerson(found[0]) }
+        }, label = { Text(if (tamil) "குறியீட்டு எண்" else "Enter code number (1, 2, 3...)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         Button(onClick = {
             account = db.accountByCode(code)
             account?.let { history = db.billsForPerson(it[0]); balance = db.balanceForPerson(it[0]); message = "" }
@@ -390,6 +395,7 @@ private fun AccountLookupPage(tamil: Boolean, db: CNDatabase, modifier: Modifier
                     Text(person[0], style = MaterialTheme.typography.titleLarge)
                     Text("Code: " + person[3] + " • " + person[2])
                     Text("Phone: " + person[1].ifBlank { "-" })
+                    Text("Place: " + person[4].ifBlank { "-" })
                     Text((if (tamil) "இருப்பு: ₹" else "Balance: ₹") + "%.2f".format(balance), style = MaterialTheme.typography.titleMedium)
                 }
             }
@@ -431,17 +437,19 @@ private fun HomePage(tamil: Boolean, people: Int, bills: Int, modifier: Modifier
 }
 
 @Composable
-private fun PeoplePage(tamil: Boolean, people: List<String>, onAdd: (String, String, String, String) -> Boolean, modifier: Modifier = Modifier) {
+private fun PeoplePage(tamil: Boolean, people: List<String>, onAdd: (String, String, String, String, String) -> Boolean, modifier: Modifier = Modifier) {
+    var code by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
-    var code by remember { mutableStateOf("") }
+    var place by remember { mutableStateOf("") }
     var type by remember { mutableStateOf("Supplier") }
     var message by remember { mutableStateOf("") }
     Column(modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(if (tamil) "நபர் பதிவு" else "Add person", style = MaterialTheme.typography.titleLarge)
+        OutlinedTextField(code, { code = it.filter { ch -> ch.isDigit() } }, label = { Text(if (tamil) "குறியீட்டு எண்" else "Code number (1, 2, 3...)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         OutlinedTextField(name, { name = it }, label = { Text(if (tamil) "பெயர்" else "Name") }, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(code, { code = it }, label = { Text(if (tamil) "நீங்கள் விரும்பும் குறியீட்டு எண்" else "Enter your own code number") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-        OutlinedTextField(phone, { phone = it }, label = { Text(if (tamil) "தொலைபேசி" else "Phone") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(phone, { phone = it }, label = { Text(if (tamil) "தொலைபேசி" else "Phone number") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(place, { place = it }, label = { Text(if (tamil) "ஊர் / இடம்" else "Place") }, modifier = Modifier.fillMaxWidth())
         Text(if (tamil) "வகை / Type" else "Person type", style = MaterialTheme.typography.titleMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             FilterChip(selected = type == "Supplier", onClick = { type = "Supplier" },
@@ -453,8 +461,8 @@ private fun PeoplePage(tamil: Boolean, people: List<String>, onAdd: (String, Str
         Button(onClick = {
             if (name.isBlank() || code.isBlank()) {
                 message = if (tamil) "பெயர் மற்றும் குறியீட்டு எண்ணை உள்ளிடவும்" else "Enter both name and your chosen code."
-            } else if (onAdd(name.trim(), phone.trim(), type, code.trim())) {
-                name = ""; phone = ""; code = ""; message = ""
+            } else if (onAdd(code.trim(), name.trim(), phone.trim(), place.trim(), type)) {
+                name = ""; phone = ""; place = ""; code = ""; message = ""
             } else {
                 message = if (tamil) "இந்த குறியீட்டு எண் ஏற்கனவே உள்ளது" else "That code is already in use. Enter a different code."
             }
