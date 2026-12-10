@@ -5,10 +5,6 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.os.Bundle
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.ui.platform.LocalContext
-import android.net.Uri
 import android.database.sqlite.SQLiteDatabase as AndroidSQLiteDatabase
 import java.io.File
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -271,6 +267,27 @@ private fun CNNewApp(db: CNDatabase) {
     }
 }
 
+
+
+@Composable
+private fun BackupPage(tamil: Boolean, message: String, onBackup: () -> Unit, onRestore: () -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text(if (tamil) "Google Drive காப்புப்பிரதி" else "Google Drive Backup", style = MaterialTheme.typography.titleLarge)
+        Text(if (tamil) "உங்கள் Gmail கணக்கைத் தேர்ந்தெடுத்து பதிவுகளை Google Drive-ல் சேமிக்கவும்." else "Choose Google Drive and the Gmail account where you want to keep your C.N NEW records.")
+        Button(onClick = onBackup, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Default.CloudUpload, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text(if (tamil) "Google Drive-ல் Backup சேமி" else "Back up to Google Drive")
+        }
+        OutlinedButton(onClick = onRestore, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Default.CloudDownload, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text(if (tamil) "Backup-ஐ Restore செய்" else "Restore from backup")
+        }
+        Text(if (tamil) "Drive திறந்ததும் சரியான Gmail கணக்கைத் தேர்ந்தெடுக்கவும். Restore செய்தால் தற்போதைய பதிவுகள் மாற்றப்படும்." else "Choose the correct Gmail account when Drive opens. Restoring replaces the current records after confirmation.")
+        if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.primary)
+    }
+}
 
 private val flowerNames = listOf("Malli", "Mullai", "Jaathi Malli", "Kanakambaram", "Rose", "Arali", "Samanthi", "Sampangi", "Vadamalli", "Kozhi Kondai", "Marikozhundhu", "Thulasi", "Lotus", "Panneer Rose", "Sevvanthi")
 
