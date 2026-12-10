@@ -116,6 +116,11 @@ private class CNDatabase(context: android.content.Context) :
         }
         return null
     }
+    fun codeByName(name: String, type: String): String {
+        readableDatabase.rawQuery("SELECT code FROM people WHERE name=? AND type=? ORDER BY id LIMIT 1", arrayOf(name, type)).use { c ->
+            return if (c.moveToFirst()) c.getString(0) ?: "" else ""
+        }
+    }
     fun billsForPerson(name: String): List<String> {
         val rows = mutableListOf<String>()
         readableDatabase.rawQuery("SELECT date, details, amount FROM bills WHERE person=? ORDER BY id DESC", arrayOf(name)).use { c ->
@@ -632,10 +637,10 @@ private fun FlowerInputPage(tamil: Boolean, farmers: List<String>, entries: List
 @Composable
 private fun TradesManagementPage(tamil: Boolean, db: CNDatabase, modifier: Modifier = Modifier) {
     var date by remember { mutableStateOf(java.text.SimpleDateFormat("dd.MM.yyyy", java.util.Locale.US).format(java.util.Date())) }
-    var supplier by remember { mutableStateOf("") }; var flower by remember { mutableStateOf(flowerNames.first()) }
+    var supplierCode by remember { mutableStateOf("") }; var supplier by remember { mutableStateOf("") }; var flower by remember { mutableStateOf(flowerNames.first()) }
     var weight by remember { mutableStateOf("") }; var unit by remember { mutableStateOf("kg") }; var price by remember { mutableStateOf("") }
     var arrears by remember { mutableStateOf("") }; var notes by remember { mutableStateOf("") }
-    var selectedId by remember { mutableStateOf<Long?>(null) }; var buyer by remember { mutableStateOf("") }
+    var selectedId by remember { mutableStateOf<Long?>(null) }; var buyerCode by remember { mutableStateOf("") }; var buyer by remember { mutableStateOf("") }
     var buyerWeight by remember { mutableStateOf("") }; var buyerPrice by remember { mutableStateOf("") }
     var buyerArrears by remember { mutableStateOf("") }; var buyerNotes by remember { mutableStateOf("") }
     var editingBuyerTradeNo by remember { mutableStateOf<String?>(null) }
@@ -648,20 +653,22 @@ private fun TradesManagementPage(tamil: Boolean, db: CNDatabase, modifier: Modif
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement=Arrangement.spacedBy(8.dp)) {
         Text(if(tamil)"சப்ளையர் வர்த்தகம்" else "Supplier trade",style=MaterialTheme.typography.titleLarge)
         OutlinedTextField(date,{date=it},label={Text("Date (DD.MM.YYYY)")},modifier=Modifier.fillMaxWidth(),singleLine=true)
-        var se by remember{mutableStateOf(false)}
-        ExposedDropdownMenuBox(se,{se=!se}) {
-            OutlinedTextField(supplier,{supplier=it},readOnly=true,label={Text("Supplier")},trailingIcon={ExposedDropdownMenuDefaults.TrailingIcon(se)},modifier=Modifier.menuAnchor().fillMaxWidth())
-            ExposedDropdownMenu(se,{se=false}){suppliers.forEach{DropdownMenuItem(text={Text(it)},onClick={supplier=it;se=false})}}
-        }
+        OutlinedTextField(supplierCode,{value ->
+            supplierCode=value.trim()
+            val person=db.accountByCode(supplierCode)
+            if(person!=null && person[2]=="Supplier") { supplier=person[0]; message="" }
+            else { supplier=""; if(supplierCode.isNotBlank()) message="Supplier code not found. Check People registration." }
+        },label={Text("Supplier Code")},modifier=Modifier.fillMaxWidth(),singleLine=true)
+        OutlinedTextField(supplier,{},readOnly=true,label={Text("Supplier Name (auto)")},modifier=Modifier.fillMaxWidth())
         if(suppliers.isEmpty()) Text("Add Supplier in People first.",color=MaterialTheme.colorScheme.error)
         var fe by remember{mutableStateOf(false)}
         ExposedDropdownMenuBox(fe,{fe=!fe}) {
             OutlinedTextField(flower,{},readOnly=true,label={Text("மலர் வகை")},trailingIcon={ExposedDropdownMenuDefaults.TrailingIcon(fe)},modifier=Modifier.menuAnchor().fillMaxWidth())
             ExposedDropdownMenu(fe,{fe=false}){flowerNames.forEach{DropdownMenuItem(text={Text(it)},onClick={flower=it;fe=false})}}
         }
+        OutlinedTextField(price,{price=it},label={Text("Supplier price")},modifier=Modifier.fillMaxWidth())
         OutlinedTextField(weight,{weight=it},label={Text("Weight")},modifier=Modifier.fillMaxWidth())
         Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){FilterChip(unit=="kg",{unit="kg"},{Text("Kg")});FilterChip(unit=="gram",{unit="gram"},{Text("Gram")})}
-        OutlinedTextField(price,{price=it},label={Text("Supplier price")},modifier=Modifier.fillMaxWidth())
         Text("Supplier total (round down): ₹${kotlin.math.floor(q*p).toLong()}",style=MaterialTheme.typography.titleMedium)
         Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){OutlinedTextField(arrears,{arrears=it},label={Text("R.பற்று")},modifier=Modifier.weight(1f));OutlinedTextField(notes,{notes=it},label={Text("Notes")},modifier=Modifier.weight(1f))}
         Button(onClick={
@@ -683,13 +690,15 @@ private fun TradesManagementPage(tamil: Boolean, db: CNDatabase, modifier: Modif
                 OutlinedTextField("${chosen.tradeNo} • ${chosen.supplier} • ${chosen.unsold} ${chosen.unit} left",{},readOnly=true,label={Text("Supplier trade")},trailingIcon={ExposedDropdownMenuDefaults.TrailingIcon(te)},modifier=Modifier.menuAnchor().fillMaxWidth())
                 ExposedDropdownMenu(te,{te=false}){trades.forEach{t->DropdownMenuItem(text={Text("${t.tradeNo} • ${t.supplier} • ${t.unsold} ${t.unit} left")},onClick={selectedId=t.id;te=false})}}
             }
-            var be by remember{mutableStateOf(false)}
-            ExposedDropdownMenuBox(be,{be=!be}){
-                OutlinedTextField(buyer,{buyer=it},label={Text("Buyer")},trailingIcon={ExposedDropdownMenuDefaults.TrailingIcon(be)},modifier=Modifier.menuAnchor().fillMaxWidth())
-                ExposedDropdownMenu(be,{be=false}){buyers.forEach{DropdownMenuItem(text={Text(it)},onClick={buyer=it;be=false})}}
-            }
-            OutlinedTextField(buyerWeight,{buyerWeight=it},label={Text("Buyer weight")},modifier=Modifier.fillMaxWidth())
+            OutlinedTextField(buyerCode,{value ->
+                buyerCode=value.trim()
+                val person=db.accountByCode(buyerCode)
+                if(person!=null && person[2]=="Buyer") { buyer=person[0]; message="" }
+                else { buyer=""; if(buyerCode.isNotBlank()) message="Buyer code not found. Check People registration." }
+            },label={Text("Buyer Code")},modifier=Modifier.fillMaxWidth(),singleLine=true)
+            OutlinedTextField(buyer,{},readOnly=true,label={Text("Buyer Name (auto)")},modifier=Modifier.fillMaxWidth())
             OutlinedTextField(buyerPrice,{buyerPrice=it},label={Text("Buyer price")},modifier=Modifier.fillMaxWidth())
+            OutlinedTextField(buyerWeight,{buyerWeight=it},label={Text("Buyer weight")},modifier=Modifier.fillMaxWidth())
             Text("Buyer total (round up): ₹${kotlin.math.ceil(bq*bp).toLong()}",style=MaterialTheme.typography.titleMedium)
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){OutlinedTextField(buyerArrears,{buyerArrears=it},label={Text("R.பற்று")},modifier=Modifier.weight(1f));OutlinedTextField(buyerNotes,{buyerNotes=it},label={Text("Notes")},modifier=Modifier.weight(1f))}
             Text("Remaining: ${chosen.unsold} ${chosen.unit}")
@@ -706,7 +715,7 @@ private fun TradesManagementPage(tamil: Boolean, db: CNDatabase, modifier: Modif
             db.buyerEditRows(chosen.id).forEach{row->
                 ElevatedCard(Modifier.fillMaxWidth()){Column(Modifier.padding(8.dp)){
                     Text(db.buyerRows(chosen.id).firstOrNull{it.startsWith(row[0])}?:row[0])
-                    TextButton(onClick={editingBuyerTradeNo=row[0];buyer=row[1];buyerWeight=row[2];buyerPrice=row[3];buyerArrears=row[4];buyerNotes=row[5];message="Editing ${row[0]}"}){Text("Edit")}
+                    TextButton(onClick={editingBuyerTradeNo=row[0];buyer=row[1];buyerCode=db.codeByName(row[1],"Buyer");buyerWeight=row[2];buyerPrice=row[3];buyerArrears=row[4];buyerNotes=row[5];message="Editing ${row[0]}"}){Text("Edit")}
                 }}
             }
         } else Text("Save a supplier trade first.")
@@ -716,7 +725,7 @@ private fun TradesManagementPage(tamil: Boolean, db: CNDatabase, modifier: Modif
             Text("${t.weight} ${t.unit} × ₹${t.price} = ₹${t.total.toLong()}")
             Text("Allocated: ${t.sold} ${t.unit}    Unsold: ${t.unsold} ${t.unit}",color=MaterialTheme.colorScheme.primary)
             Text("R.பற்று ₹${t.arrears} • ${t.notes}")
-            TextButton(onClick={editingSupplierId=t.id;date=t.date;supplier=t.supplier;flower=t.flower;weight=t.weight.toString();unit=t.unit;price=t.price.toString();arrears=t.arrears.toString();notes=t.notes;message="Editing ${t.tradeNo}"}){Text("Edit")}
+            TextButton(onClick={editingSupplierId=t.id;date=t.date;supplier=t.supplier;supplierCode=db.codeByName(t.supplier,"Supplier");flower=t.flower;weight=t.weight.toString();unit=t.unit;price=t.price.toString();arrears=t.arrears.toString();notes=t.notes;message="Editing ${t.tradeNo}"}){Text("Edit")}
         }}}
     }
 }
