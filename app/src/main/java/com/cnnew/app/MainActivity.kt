@@ -216,6 +216,21 @@ private class CNDatabase(context: android.content.Context) :
         } catch(e:Exception) { return e.message ?: "சேமிக்க முடியவில்லை" } finally { db.endTransaction() }
     }
     fun buyerRows(id:Long):List<String> { val r=mutableListOf<String>(); readableDatabase.rawQuery("SELECT trade_no,buyer,weight,price,total,arrears,notes FROM buyer_trades WHERE supplier_trade_id=? ORDER BY id",arrayOf(id.toString())).use { c -> while(c.moveToNext()) r.add(c.getString(0)+" • "+c.getString(1)+" • "+c.getDouble(2)+" × ₹"+c.getDouble(3)+" = ₹"+c.getDouble(4)+" • R.பற்று ₹"+c.getDouble(5)+" • "+c.getString(6)) }; return r }
+    fun updateBuyerTrade(tradeNo:String,buyer:String,weight:Double,price:Double,arrears:Double,notes:String):String? {
+        if(buyer.isBlank()||weight<=0||price<0) return "Check buyer, weight and price"
+        val db=writableDatabase
+        db.rawQuery("SELECT supplier_trade_id FROM buyer_trades WHERE trade_no=?",arrayOf(tradeNo)).use { c ->
+            if(!c.moveToFirst()) return "Buyer trade not found"
+            val supplierId=c.getLong(0)
+            val remaining=db.rawQuery("SELECT weight-COALESCE((SELECT SUM(weight) FROM buyer_trades WHERE supplier_trade_id=? AND trade_no<>?),0) FROM supplier_trades WHERE id=?",arrayOf(supplierId.toString(),tradeNo,supplierId.toString())).use { x -> if(x.moveToFirst()) x.getDouble(0) else 0.0 }
+            if(weight>remaining+0.000001) return "Buyer weight exceeds available balance: $remaining"
+        }
+        val changed=db.update("buyer_trades",ContentValues().apply {
+            put("buyer",buyer); put("weight",weight); put("price",price); put("total",kotlin.math.ceil(weight*price)); put("arrears",arrears); put("notes",notes)
+        },"trade_no=?",arrayOf(tradeNo))
+        if(changed>0) AutoBackup.request(appContext)
+        return if(changed>0) null else "Could not update buyer trade"
+    }
     fun addBill(person: String, details: String, amount: Double) {
         writableDatabase.insert("bills", null, ContentValues().apply {
             put("person", person); put("details", details); put("amount", amount)
