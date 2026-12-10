@@ -322,7 +322,7 @@ private class CNDatabase(context: android.content.Context) :
         }
         return out
     }
-    fun buyerRows(id:Long):List<String> { val r=mutableListOf<String>(); readableDatabase.rawQuery("SELECT trade_no,buyer,weight,price,total,arrears,notes FROM buyer_trades WHERE supplier_trade_id=? ORDER BY id",arrayOf(id.toString())).use { c -> while(c.moveToNext()) r.add(c.getString(0)+" • "+c.getString(1)+" • "+c.getDouble(2)+" × ₹"+c.getDouble(3)+" = ₹"+c.getDouble(4)+" • R.பற்று ₹"+c.getDouble(5)+" • "+c.getString(6)) }; return r }
+    fun buyerRows(id:Long):List<String> { val r=mutableListOf<String>(); readableDatabase.rawQuery("SELECT trade_no,buyer,weight,price,total,arrears,notes FROM buyer_trades WHERE supplier_trade_id=? ORDER BY id",arrayOf(id.toString())).use { c -> while(c.moveToNext()) r.add(c.getString(0)+" • "+c.getString(1)+" • "+c.getDouble(2)+" × ₹"+c.getDouble(3)+" = ₹"+c.getDouble(4)+" • R.Cash ₹"+c.getDouble(5)+" • "+c.getString(6)) }; return r }
     fun updateBuyerTrade(tradeNo:String,buyer:String,weight:Double,price:Double,arrears:Double,notes:String):String? {
         if(buyer.isBlank()||weight<=0||price<0) return "Check buyer, weight and price"
         val db=writableDatabase
@@ -772,7 +772,7 @@ private fun TradesManagementPage(tamil: Boolean, db: CNDatabase, modifier: Modif
         OutlinedTextField(weight,{weight=it},label={Text("Weight")},modifier=Modifier.fillMaxWidth())
         Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){FilterChip(unit=="kg",{unit="kg"},{Text("Kg")});FilterChip(unit=="gram",{unit="gram"},{Text("Gram")})}
         Text("Supplier total (round down): ₹${kotlin.math.floor(q*p).toLong()}",style=MaterialTheme.typography.titleMedium)
-        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){OutlinedTextField(arrears,{arrears=it},label={Text("R.பற்று")},modifier=Modifier.weight(1f));OutlinedTextField(notes,{notes=it},label={Text("Notes")},modifier=Modifier.weight(1f))}
+        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){OutlinedTextField(arrears,{arrears=it},label={Text("R.Cash")},modifier=Modifier.weight(1f));OutlinedTextField(notes,{notes=it},label={Text("Notes")},modifier=Modifier.weight(1f))}
         Button(onClick={
             val parsed=runCatching{java.text.SimpleDateFormat("dd.MM.yyyy",java.util.Locale.US).apply{isLenient=false}.parse(date)?.let{java.text.SimpleDateFormat("dd.MM.yyyy",java.util.Locale.US).format(it)}}.getOrNull()
             if(parsed!=date||supplier.isBlank()||q<=0||p<0) message="Check date, supplier, weight and price."
