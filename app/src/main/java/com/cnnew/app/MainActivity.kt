@@ -39,6 +39,7 @@ private class CNDatabase(context: android.content.Context) :
         db.execSQL("CREATE TABLE bills(id INTEGER PRIMARY KEY AUTOINCREMENT, person TEXT NOT NULL, details TEXT, amount REAL NOT NULL, date TEXT DEFAULT CURRENT_TIMESTAMP)")
         db.execSQL("CREATE TABLE flower_entries(id INTEGER PRIMARY KEY AUTOINCREMENT, entry_date TEXT NOT NULL, farmer TEXT NOT NULL, flower_no INTEGER NOT NULL, flower_name TEXT NOT NULL, quantity REAL NOT NULL, unit TEXT NOT NULL, rate REAL NOT NULL, total REAL NOT NULL)")
         createTradeTables(db)
+        createTradeUndoTables(db)
     }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) db.execSQL("ALTER TABLE people ADD COLUMN type TEXT NOT NULL DEFAULT 'Supplier'")
