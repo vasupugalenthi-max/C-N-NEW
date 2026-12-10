@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
@@ -749,10 +750,12 @@ private fun TradesManagementPage(tamil: Boolean, db: CNDatabase, modifier: Modif
     var newBuyerPhone by remember { mutableStateOf("") }; var newBuyerPlace by remember { mutableStateOf("") }
     var newBuyerWeight by remember { mutableStateOf("") }; var newBuyerPrice by remember { mutableStateOf("") }
     var newBuyerArrears by remember { mutableStateOf("") }; var newBuyerNotes by remember { mutableStateOf("") }
+    val scrollState=rememberScrollState()
+    val scope=rememberCoroutineScope()
     val chosen=trades.firstOrNull{it.id==selectedId} ?: trades.firstOrNull()
     val q=weight.toDoubleOrNull()?:0.0; val p=price.toDoubleOrNull()?:0.0
     val bq=buyerWeight.toDoubleOrNull()?:0.0; val bp=buyerPrice.toDoubleOrNull()?:0.0
-    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement=Arrangement.spacedBy(8.dp)) {
+    Column(modifier.fillMaxSize().verticalScroll(scrollState).padding(16.dp), verticalArrangement=Arrangement.spacedBy(8.dp)) {
         Text(if(tamil)"சப்ளையர் வர்த்தகம்" else "Supplier trade",style=MaterialTheme.typography.titleLarge)
         OutlinedTextField(date,{date=it},label={Text("Date (DD.MM.YYYY)")},modifier=Modifier.fillMaxWidth(),singleLine=true)
         OutlinedTextField(supplierCode,{value ->
@@ -772,7 +775,7 @@ private fun TradesManagementPage(tamil: Boolean, db: CNDatabase, modifier: Modif
         OutlinedTextField(weight,{weight=it},label={Text("Weight")},modifier=Modifier.fillMaxWidth())
         Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){FilterChip(unit=="kg",{unit="kg"},{Text("Kg")});FilterChip(unit=="gram",{unit="gram"},{Text("Gram")})}
         Text("Supplier total (round down): ₹${kotlin.math.floor(q*p).toLong()}",style=MaterialTheme.typography.titleMedium)
-        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){OutlinedTextField(arrears,{arrears=it},label={Text("R.Cash")},modifier=Modifier.weight(1f));OutlinedTextField(notes,{notes=it},label={Text("Notes")},modifier=Modifier.weight(1f))}
+        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){OutlinedTextField(arrears,{arrears=it},label={Text("R.பற்று")},modifier=Modifier.weight(1f));OutlinedTextField(notes,{notes=it},label={Text("Notes")},modifier=Modifier.weight(1f))}
         Button(onClick={
             val parsed=runCatching{java.text.SimpleDateFormat("dd.MM.yyyy",java.util.Locale.US).apply{isLenient=false}.parse(date)?.let{java.text.SimpleDateFormat("dd.MM.yyyy",java.util.Locale.US).format(it)}}.getOrNull()
             if(parsed!=date||supplier.isBlank()||q<=0||p<0) message="Check date, supplier, weight and price."
@@ -802,7 +805,7 @@ private fun TradesManagementPage(tamil: Boolean, db: CNDatabase, modifier: Modif
             OutlinedTextField(buyerPrice,{buyerPrice=it},label={Text("Buyer price")},modifier=Modifier.fillMaxWidth())
             OutlinedTextField(buyerWeight,{buyerWeight=it},label={Text("Buyer weight")},modifier=Modifier.fillMaxWidth())
             Text("Buyer total (round up): ₹${kotlin.math.ceil(bq*bp).toLong()}",style=MaterialTheme.typography.titleMedium)
-            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){OutlinedTextField(buyerArrears,{buyerArrears=it},label={Text("R.பற்று")},modifier=Modifier.weight(1f));OutlinedTextField(buyerNotes,{buyerNotes=it},label={Text("Notes")},modifier=Modifier.weight(1f))}
+            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){OutlinedTextField(buyerArrears,{buyerArrears=it},label={Text("R.Cash")},modifier=Modifier.weight(1f));OutlinedTextField(buyerNotes,{buyerNotes=it},label={Text("Notes")},modifier=Modifier.weight(1f))}
             Text("Remaining: ${chosen.unsold} ${chosen.unit}")
             Button(onClick={
                 if(buyers.isEmpty()) message="Add Buyer in People first."
@@ -843,7 +846,7 @@ private fun TradesManagementPage(tamil: Boolean, db: CNDatabase, modifier: Modif
                 OutlinedTextField(newBuyerPrice,{newBuyerPrice=it},label={Text("Buyer Price")},singleLine=true)
                 OutlinedTextField(newBuyerWeight,{newBuyerWeight=it},label={Text("Weight to allocate")},singleLine=true)
                 Text("Buyer total (round up): ₹${kotlin.math.ceil((newBuyerWeight.toDoubleOrNull()?:0.0)*(newBuyerPrice.toDoubleOrNull()?:0.0)).toLong()}")
-                OutlinedTextField(newBuyerArrears,{newBuyerArrears=it},label={Text("R.பற்று")},singleLine=true)
+                OutlinedTextField(newBuyerArrears,{newBuyerArrears=it},label={Text("R.Cash")},singleLine=true)
                 OutlinedTextField(newBuyerNotes,{newBuyerNotes=it},label={Text("Notes")},singleLine=true)
             }},
             confirmButton={TextButton(onClick={
@@ -880,7 +883,7 @@ private fun TradesManagementPage(tamil: Boolean, db: CNDatabase, modifier: Modif
             Text("Allocated: ${t.sold} ${t.unit}    Unsold: ${t.unsold} ${t.unit}",color=MaterialTheme.colorScheme.primary)
             Text("R.பற்று ₹${t.arrears} • ${t.notes}")
             Row {
-                TextButton(onClick={editingSupplierId=t.id;date=t.date;supplier=t.supplier;supplierCode=db.codeByName(t.supplier,"Supplier");flower=t.flower;weight=t.weight.toString();unit=t.unit;price=t.price.toString();arrears=t.arrears.toString();notes=t.notes;message="Editing ${t.tradeNo}"}){Text("Edit")}
+                TextButton(onClick={editingSupplierId=t.id;date=t.date;supplier=t.supplier;supplierCode=db.codeByName(t.supplier,"Supplier");flower=t.flower;weight=t.weight.toString();unit=t.unit;price=t.price.toString();arrears=t.arrears.toString();notes=t.notes;message="Editing ${t.tradeNo}";scope.launch { scrollState.animateScrollTo(0) }}){Text("Edit")}
                 TextButton(onClick={deleteSupplierId=t.id}){Text("Delete")}
             }
         }}}
