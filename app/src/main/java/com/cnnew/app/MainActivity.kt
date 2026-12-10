@@ -17,27 +17,51 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 private class CNDatabase(context: android.content.Context) :
-    SQLiteOpenHelper(context, "cnnew.db", null, 3) {
+    SQLiteOpenHelper(context, "cnnew.db", null, 4) {
     override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE people(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT DEFAULT '', type TEXT NOT NULL DEFAULT 'Supplier')")
+        db.execSQL("CREATE TABLE people(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT DEFAULT '', type TEXT NOT NULL DEFAULT 'Supplier', code TEXT NOT NULL DEFAULT '')")
         db.execSQL("CREATE TABLE bills(id INTEGER PRIMARY KEY AUTOINCREMENT, person TEXT NOT NULL, details TEXT, amount REAL NOT NULL, date TEXT DEFAULT CURRENT_TIMESTAMP)")
         db.execSQL("CREATE TABLE flower_entries(id INTEGER PRIMARY KEY AUTOINCREMENT, entry_date TEXT NOT NULL, farmer TEXT NOT NULL, flower_no INTEGER NOT NULL, flower_name TEXT NOT NULL, quantity REAL NOT NULL, unit TEXT NOT NULL, rate REAL NOT NULL, total REAL NOT NULL)")
     }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) db.execSQL("ALTER TABLE people ADD COLUMN type TEXT NOT NULL DEFAULT 'Supplier'")
         if (oldVersion < 3) db.execSQL("CREATE TABLE IF NOT EXISTS flower_entries(id INTEGER PRIMARY KEY AUTOINCREMENT, entry_date TEXT NOT NULL, farmer TEXT NOT NULL, flower_no INTEGER NOT NULL, flower_name TEXT NOT NULL, quantity REAL NOT NULL, unit TEXT NOT NULL, rate REAL NOT NULL, total REAL NOT NULL)")
+        if (oldVersion < 4) {
+            db.execSQL("ALTER TABLE people ADD COLUMN code TEXT NOT NULL DEFAULT ''")
+            db.execSQL("UPDATE people SET code = CASE WHEN type='Buyer' THEN 'B' ELSE 'S' END || printf('%04d', id)")
+        }
     }
     fun addPerson(name: String, phone: String, type: String) {
-        writableDatabase.insert("people", null, ContentValues().apply {
+        val id = writableDatabase.insert("people", null, ContentValues().apply {
             put("name", name); put("phone", phone); put("type", type)
         })
+        val prefix = if (type == "Buyer") "B" else "S"
+        writableDatabase.execSQL("UPDATE people SET code=? WHERE id=?", arrayOf(prefix + "%04d".format(id), id))
+    }
+    fun accountByCode(code: String): List<String>? {
+        readableDatabase.rawQuery("SELECT name, phone, type, code FROM people WHERE UPPER(code)=UPPER(?)", arrayOf(code.trim())).use { c ->
+            if (c.moveToFirst()) return listOf(c.getString(0), c.getString(1) ?: "", c.getString(2), c.getString(3))
+        }
+        return null
+    }
+    fun billsForPerson(name: String): List<String> {
+        val rows = mutableListOf<String>()
+        readableDatabase.rawQuery("SELECT date, details, amount FROM bills WHERE person=? ORDER BY id DESC", arrayOf(name)).use { c ->
+            while(c.moveToNext()) rows.add(c.getString(0) + " • " + (c.getString(1) ?: "") + " • ₹" + "%.2f".format(c.getDouble(2)))
+        }
+        return rows
+    }
+    fun balanceForPerson(name: String): Double {
+        readableDatabase.rawQuery("SELECT COALESCE(SUM(amount),0) FROM bills WHERE person=?", arrayOf(name)).use { c ->
+            return if (c.moveToFirst()) c.getDouble(0) else 0.0
+        }
     }
     fun peopleWithType(): List<String> {
         val result = mutableListOf<String>()
         readableDatabase.rawQuery("SELECT name, phone, type FROM people ORDER BY name", null).use { c ->
             while (c.moveToNext()) {
                 val phone = c.getString(1) ?: ""
-                result.add("${c.getString(0)} • ${c.getString(2)}" + if (phone.isNotBlank()) " • $phone" else "")
+                result.add("${c.getString(0)} • ${c.getString(2)} • ${c.getString(3)}" + if (phone.isNotBlank()) " • $phone" else "")
             }
         }
         return result
@@ -151,7 +175,7 @@ private fun CNNewApp(db: CNDatabase) {
             }) },
             bottomBar = {
                 NavigationBar {
-                    listOf("Home", "People", "Flower", "Billing", "Ledger", "Reports").forEach { item ->
+                    listOf("Home", "People", "Flower", "Billing", "Account", "Ledger", "Reports").forEach { item ->
                         NavigationBarItem(
                             selected = page == item,
                             onClick = { page = item },
@@ -160,6 +184,7 @@ private fun CNNewApp(db: CNDatabase) {
                                     "People" -> Icons.Default.People
                                     "Flower" -> Icons.Default.LocalFlorist
                                     "Billing" -> Icons.Default.ReceiptLong
+                                    "Account" -> Icons.Default.ManageSearch
                                     "Ledger" -> Icons.Default.AccountBalance
                                     "Reports" -> Icons.Default.BarChart
                                     else -> Icons.Default.Home
@@ -170,6 +195,7 @@ private fun CNNewApp(db: CNDatabase) {
                                 "People" -> if (tamil) "நபர்கள்" else "People"
                                 "Flower" -> if (tamil) "மலர் பதிவு" else "Flower Input"
                                 "Billing" -> if (tamil) "பில்லிங்" else "Billing"
+                                "Account" -> if (tamil) "கணக்கு தேடல்" else "Account"
                                 "Ledger" -> if (tamil) "கணக்கு" else "Ledger"
                                 else -> if (tamil) "அறிக்கை" else "Reports"
                             }) }
@@ -188,6 +214,7 @@ private fun CNNewApp(db: CNDatabase) {
                 "Billing" -> BillingPage(tamil, people, bills, onSave = { person, details, amount ->
                     db.addBill(person, details, amount); bills = db.bills()
                 }, Modifier.padding(padding))
+                "Account" -> AccountLookupPage(tamil, db, Modifier.padding(padding))
                 "Ledger" -> SimpleListPage(if (tamil) "கணக்கு" else "Ledger", db.ledger(), Modifier.padding(padding))
                 "Reports" -> SimpleListPage(if (tamil) "அறிக்கைகள்" else "Reports", db.reportTotals(), Modifier.padding(padding))
                 else -> HomePage(tamil, people.size, bills.size, Modifier.padding(padding))
@@ -249,6 +276,52 @@ private fun FlowerInputPage(tamil: Boolean, farmers: List<String>, entries: List
         HorizontalDivider()
         Text(if (tamil) "சமீபத்திய மலர் பதிவுகள்" else "Recent flower entries", style = MaterialTheme.typography.titleMedium)
         LazyColumn { items(entries) { Text(it, Modifier.fillMaxWidth().padding(vertical = 8.dp)) } }
+    }
+}
+
+@Composable
+private fun AccountLookupPage(tamil: Boolean, db: CNDatabase, modifier: Modifier = Modifier) {
+    var code by remember { mutableStateOf("") }
+    var account by remember { mutableStateOf<List<String>?>(null) }
+    var history by remember { mutableStateOf<List<String>>(emptyList()) }
+    var balance by remember { mutableDoubleStateOf(0.0) }
+    var details by remember { mutableStateOf("") }
+    var amount by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("") }
+    Column(modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(if (tamil) "சப்ளையர் / வாங்குபவர் கணக்கு" else "Supplier / Buyer Account", style = MaterialTheme.typography.titleLarge)
+        OutlinedTextField(code, { code = it.uppercase(); account = null }, label = { Text(if (tamil) "குறியீட்டு எண்" else "Enter code (S0001 / B0001)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        Button(onClick = {
+            account = db.accountByCode(code)
+            account?.let { history = db.billsForPerson(it[0]); balance = db.balanceForPerson(it[0]); message = "" }
+                ?: run { history = emptyList(); message = if (tamil) "இந்த குறியீடு கிடைக்கவில்லை" else "Code not found" }
+        }, modifier = Modifier.fillMaxWidth()) { Text(if (tamil) "தேடு" else "Find account") }
+        if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.error)
+        account?.let { person ->
+            ElevatedCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(person[0], style = MaterialTheme.typography.titleLarge)
+                    Text("Code: " + person[3] + " • " + person[2])
+                    Text("Phone: " + person[1].ifBlank { "-" })
+                    Text((if (tamil) "இருப்பு: ₹" else "Balance: ₹") + "%.2f".format(balance), style = MaterialTheme.typography.titleMedium)
+                }
+            }
+            Text(if (tamil) "புதிய வர்த்தகம் / பதிவு" else "Add trade / entry", style = MaterialTheme.typography.titleMedium)
+            OutlinedTextField(details, { details = it }, label = { Text(if (tamil) "விவரம்" else "Trade details") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(amount, { amount = it }, label = { Text(if (tamil) "தொகை (+ / -)" else "Amount (+ / -)") }, modifier = Modifier.fillMaxWidth())
+            Button(onClick = {
+                val value = amount.toDoubleOrNull()
+                if (value != null && details.isNotBlank()) {
+                    db.addBill(person[0], details.trim(), value)
+                    history = db.billsForPerson(person[0]); balance = db.balanceForPerson(person[0])
+                    details = ""; amount = ""
+                }
+            }, modifier = Modifier.fillMaxWidth()) { Text(if (tamil) "பதிவை சேமி" else "Save trade") }
+            HorizontalDivider()
+            Text(if (tamil) "பில் / பரிவர்த்தனை வரலாறு" else "Bills / transaction history", style = MaterialTheme.typography.titleMedium)
+            if (history.isEmpty()) Text(if (tamil) "பதிவுகள் இல்லை" else "No transactions yet")
+            LazyColumn { items(history) { Text(it, Modifier.fillMaxWidth().padding(vertical = 8.dp)) } }
+        }
     }
 }
 
