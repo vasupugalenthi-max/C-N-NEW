@@ -414,7 +414,6 @@ private fun CNNewApp(db: CNDatabase) {
                 dismissButton = { TextButton(onClick = { restoreCandidate = null }) { Text(if (tamil) "ரத்து" else "Cancel") } }
             )
         }
-        }
     }
 }
 
