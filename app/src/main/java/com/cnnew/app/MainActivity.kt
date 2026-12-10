@@ -65,10 +65,13 @@ private class CNDatabase(context: android.content.Context) :
     }
     fun peopleWithType(): List<String> {
         val result = mutableListOf<String>()
-        readableDatabase.rawQuery("SELECT name, phone, type FROM people ORDER BY name", null).use { c ->
+        readableDatabase.rawQuery("SELECT name, phone, type, code FROM people ORDER BY name", null).use { c ->
             while (c.moveToNext()) {
                 val phone = c.getString(1) ?: ""
-                result.add("${c.getString(0)} • ${c.getString(2)} • ${c.getString(3)}" + if (phone.isNotBlank()) " • $phone" else "")
+                val code = c.getString(3) ?: ""
+                val displayName = c.getString(0)
+                val personType = c.getString(2)
+                result.add((if (code.isNotBlank()) code + " • " else "") + displayName + " • " + personType + if (phone.isNotBlank()) " • " + phone else "")
             }
         }
         return result
