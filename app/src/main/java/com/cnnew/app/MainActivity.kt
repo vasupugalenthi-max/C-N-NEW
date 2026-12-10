@@ -633,6 +633,7 @@ private fun TradesManagementPage(tamil: Boolean, db: CNDatabase, modifier: Modif
     var buyerArrears by remember { mutableStateOf("") }; var buyerNotes by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }; var refresh by remember { mutableIntStateOf(0) }
     val suppliers=db.suppliers(); val buyers=db.buyers(); val trades=remember(refresh){db.tradeRows()}
+    var editingSupplierId by remember { mutableStateOf<Long?>(null) }
     val chosen=trades.firstOrNull{it.id==selectedId} ?: trades.firstOrNull()
     val q=weight.toDoubleOrNull()?:0.0; val p=price.toDoubleOrNull()?:0.0
     val bq=buyerWeight.toDoubleOrNull()?:0.0; val bp=buyerPrice.toDoubleOrNull()?:0.0
@@ -658,8 +659,14 @@ private fun TradesManagementPage(tamil: Boolean, db: CNDatabase, modifier: Modif
         Button(onClick={
             val parsed=runCatching{java.text.SimpleDateFormat("dd.MM.yyyy",java.util.Locale.US).apply{isLenient=false}.parse(date)?.let{java.text.SimpleDateFormat("dd.MM.yyyy",java.util.Locale.US).format(it)}}.getOrNull()
             if(parsed!=date||supplier.isBlank()||q<=0||p<0) message="Check date, supplier, weight and price."
-            else if(db.saveSupplierTrade(date,supplier,flower,q,unit,p,arrears.toDoubleOrNull()?:0.0,notes)){message="Supplier trade saved";weight="";price="";arrears="";notes="";refresh++}
-        },modifier=Modifier.fillMaxWidth(),enabled=suppliers.isNotEmpty()){Text("Save supplier trade")}
+            else {
+                val ok=if(editingSupplierId!=null) db.updateSupplierTrade(editingSupplierId!!,date,supplier,flower,q,unit,p,arrears.toDoubleOrNull()?:0.0,notes)
+                    else db.saveSupplierTrade(date,supplier,flower,q,unit,p,arrears.toDoubleOrNull()?:0.0,notes)
+                if(ok){message=if(editingSupplierId!=null)"Supplier trade updated" else "Supplier trade saved";editingSupplierId=null;weight="";price="";arrears="";notes="";refresh++}
+                else message="Could not save. Check allocated weight and details."
+            }
+        },modifier=Modifier.fillMaxWidth(),enabled=suppliers.isNotEmpty()){Text(if(editingSupplierId!=null)"Save changes" else "Save supplier trade")}
+        if(editingSupplierId!=null) TextButton(onClick={editingSupplierId=null;weight="";price="";arrears="";notes=""}){Text("Cancel edit")}
         if(message.isNotBlank()) Text(message,color=MaterialTheme.colorScheme.primary)
         HorizontalDivider();Text(if(tamil)"வாங்குபவர் ஒதுக்கீடு" else "Buyer allocation",style=MaterialTheme.typography.titleLarge)
         if(chosen!=null){
@@ -692,6 +699,7 @@ private fun TradesManagementPage(tamil: Boolean, db: CNDatabase, modifier: Modif
             Text("${t.weight} ${t.unit} × ₹${t.price} = ₹${t.total.toLong()}")
             Text("Allocated: ${t.sold} ${t.unit}    Unsold: ${t.unsold} ${t.unit}",color=MaterialTheme.colorScheme.primary)
             Text("R.பற்று ₹${t.arrears} • ${t.notes}")
+            TextButton(onClick={editingSupplierId=t.id;date=t.date;supplier=t.supplier;flower=t.flower;weight=t.weight.toString();unit=t.unit;price=t.price.toString();arrears=t.arrears.toString();notes=t.notes;message="Editing ${t.tradeNo}"}){Text("Edit")}
         }}}
     }
 }
