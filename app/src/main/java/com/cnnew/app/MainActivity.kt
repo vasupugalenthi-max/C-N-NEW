@@ -339,14 +339,14 @@ private fun CNNewApp(db: CNDatabase) {
                     windowInsets = WindowInsets.navigationBars,
                     tonalElevation = 4.dp
                 ) {
-                    listOf("Home", "People", "Flower", "Billing", "Account", "Ledger", "Reports", "Backup").forEach { item ->
+                    listOf("Home", "People", "Trades", "Billing", "Account", "Ledger", "Reports", "Backup").forEach { item ->
                         NavigationBarItem(
                             selected = page == item,
                             onClick = { page = item },
                             icon = {
                                 Icon(when (item) {
                                     "People" -> Icons.Default.People
-                                    "Flower" -> Icons.Default.LocalFlorist
+                                    "Trades" -> Icons.Default.LocalFlorist
                                     "Billing" -> Icons.Default.ReceiptLong
                                     "Account" -> Icons.Default.ManageSearch
                                     "Ledger" -> Icons.Default.AccountBalance
@@ -359,7 +359,7 @@ private fun CNNewApp(db: CNDatabase) {
                                 Text(when (item) {
                                     "Home" -> if (tamil) "முகப்பு" else "Home"
                                     "People" -> if (tamil) "நபர்கள்" else "People"
-                                    "Flower" -> if (tamil) "மலர்" else "Flower"
+                                    "Trades" -> if (tamil) "வர்த்தகம்" else "Trades"
                                     "Billing" -> if (tamil) "பில்" else "Billing"
                                     "Account" -> if (tamil) "தேடல்" else "Account"
                                     "Ledger" -> if (tamil) "கணக்கு" else "Ledger"
@@ -378,7 +378,7 @@ private fun CNNewApp(db: CNDatabase) {
                     if (saved) { people = db.people(); peopleDisplay = db.peopleWithType() }
                     saved
                 }, Modifier.padding(padding))
-                "Flower" -> FlowerInputPage(tamil, db.suppliers(), flowerRows, onSave = { date, farmer, no, flower, qty, unit, rate ->
+                "Trades" -> FlowerInputPage(tamil, db.suppliers(), flowerRows, onSave = { date, farmer, no, flower, qty, unit, rate ->
                     db.addFlower(date, farmer, no, flower, qty, unit, rate); flowerRows = db.flowerEntries()
                 }, Modifier.padding(padding))
                 "Billing" -> BillingPage(tamil, people, bills, onSave = { person, details, amount ->
@@ -575,7 +575,7 @@ private fun AccountLookupPage(tamil: Boolean, db: CNDatabase, modifier: Modifier
 private fun HomePage(tamil: Boolean, people: Int, bills: Int, onNavigate: (String) -> Unit, modifier: Modifier = Modifier) {
     val sections = listOf(
         Triple("People", if (tamil) "நபர்கள்" else "People", Icons.Default.People),
-        Triple("Flower", if (tamil) "மலர் பதிவு" else "Flower input", Icons.Default.LocalFlorist),
+        Triple("Trades", if (tamil) "வர்த்தகம்" else "Trades", Icons.Default.LocalFlorist),
         Triple("Billing", if (tamil) "பில்லிங்" else "Billing", Icons.Default.ReceiptLong),
         Triple("Account", if (tamil) "கணக்கு தேடல்" else "Account lookup", Icons.Default.ManageSearch),
         Triple("Ledger", if (tamil) "கணக்கு" else "Ledger", Icons.Default.AccountBalance),
