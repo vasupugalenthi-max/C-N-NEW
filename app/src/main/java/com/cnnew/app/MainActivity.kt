@@ -38,12 +38,15 @@ private class CNDatabase(context: android.content.Context) :
             db.execSQL("UPDATE people SET code = CASE WHEN type='Buyer' THEN 'B' ELSE 'S' END || printf('%04d', id)")
         }
     }
-    fun addPerson(name: String, phone: String, type: String) {
-        val id = writableDatabase.insert("people", null, ContentValues().apply {
-            put("name", name); put("phone", phone); put("type", type)
+    fun addPerson(name: String, phone: String, type: String, code: String): Boolean {
+        val cleanCode = code.trim()
+        readableDatabase.rawQuery("SELECT COUNT(*) FROM people WHERE UPPER(code)=UPPER(?)", arrayOf(cleanCode)).use { c ->
+            if (c.moveToFirst() && c.getInt(0) > 0) return false
+        }
+        writableDatabase.insertOrThrow("people", null, ContentValues().apply {
+            put("name", name); put("phone", phone); put("type", type); put("code", cleanCode)
         })
-        val prefix = if (type == "Buyer") "B" else "S"
-        writableDatabase.execSQL("UPDATE people SET code=? WHERE id=?", arrayOf(prefix + "%04d".format(id), id))
+        return true
     }
     fun accountByCode(code: String): List<String>? {
         readableDatabase.rawQuery("SELECT name, phone, type, code FROM people WHERE UPPER(code)=UPPER(?)", arrayOf(code.trim())).use { c ->
@@ -64,12 +67,7 @@ private class CNDatabase(context: android.content.Context) :
         }
     }
     fun peopleWithType(): List<String> {
-        // Repair older records that may have an empty code even though the code column exists.
-        // Use the stable person ID so each existing account receives a repeatable code.
-        writableDatabase.execSQL(
-            "UPDATE people SET code = CASE WHEN type='Buyer' THEN 'B' ELSE 'S' END || printf('%04d', id) WHERE code IS NULL OR TRIM(code) = ''"
-        )
-        val result = mutableListOf<String>()
+                val result = mutableListOf<String>()
         readableDatabase.rawQuery("SELECT name, phone, type, code FROM people ORDER BY name", null).use { c ->
             while (c.moveToNext()) {
                 val phone = c.getString(1) ?: ""
@@ -256,8 +254,10 @@ private fun CNNewApp(db: CNDatabase) {
             }
         ) { padding ->
             when (page) {
-                "People" -> PeoplePage(tamil, peopleDisplay, onAdd = { name, phone, type ->
-                    db.addPerson(name, phone, type); people = db.people(); peopleDisplay = db.peopleWithType()
+                "People" -> PeoplePage(tamil, peopleDisplay, onAdd = { name, phone, type, code ->
+                    val saved = db.addPerson(name, phone, type, code)
+                    if (saved) { people = db.people(); peopleDisplay = db.peopleWithType() }
+                    saved
                 }, Modifier.padding(padding))
                 "Flower" -> FlowerInputPage(tamil, db.suppliers(), flowerRows, onSave = { date, farmer, no, flower, qty, unit, rate ->
                     db.addFlower(date, farmer, no, flower, qty, unit, rate); flowerRows = db.flowerEntries()
@@ -431,13 +431,16 @@ private fun HomePage(tamil: Boolean, people: Int, bills: Int, modifier: Modifier
 }
 
 @Composable
-private fun PeoplePage(tamil: Boolean, people: List<String>, onAdd: (String, String, String) -> Unit, modifier: Modifier = Modifier) {
+private fun PeoplePage(tamil: Boolean, people: List<String>, onAdd: (String, String, String, String) -> Boolean, modifier: Modifier = Modifier) {
     var name by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
     var type by remember { mutableStateOf("Supplier") }
+    var message by remember { mutableStateOf("") }
     Column(modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(if (tamil) "நபர் பதிவு" else "Add person", style = MaterialTheme.typography.titleLarge)
         OutlinedTextField(name, { name = it }, label = { Text(if (tamil) "பெயர்" else "Name") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(code, { code = it }, label = { Text(if (tamil) "நீங்கள் விரும்பும் குறியீட்டு எண்" else "Enter your own code number") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         OutlinedTextField(phone, { phone = it }, label = { Text(if (tamil) "தொலைபேசி" else "Phone") }, modifier = Modifier.fillMaxWidth())
         Text(if (tamil) "வகை / Type" else "Person type", style = MaterialTheme.typography.titleMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -446,10 +449,20 @@ private fun PeoplePage(tamil: Boolean, people: List<String>, onAdd: (String, Str
             FilterChip(selected = type == "Buyer", onClick = { type = "Buyer" },
                 label = { Text(if (tamil) "வாங்குபவர்" else "Buyer") })
         }
-        Button(onClick = { if (name.isNotBlank()) { onAdd(name.trim(), phone.trim(), type); name = ""; phone = "" } }, modifier = Modifier.fillMaxWidth()) {
+        if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.error)
+        Button(onClick = {
+            if (name.isBlank() || code.isBlank()) {
+                message = if (tamil) "பெயர் மற்றும் குறியீட்டு எண்ணை உள்ளிடவும்" else "Enter both name and your chosen code."
+            } else if (onAdd(name.trim(), phone.trim(), type, code.trim())) {
+                name = ""; phone = ""; code = ""; message = ""
+            } else {
+                message = if (tamil) "இந்த குறியீட்டு எண் ஏற்கனவே உள்ளது" else "That code is already in use. Enter a different code."
+            }
+        }, modifier = Modifier.fillMaxWidth()) {
             Text(if (tamil) "சேமி" else "Save")
         }
         HorizontalDivider()
+        Text(if (tamil) "நபர்கள் மற்றும் குறியீடுகள்" else "People and their codes", style = MaterialTheme.typography.titleMedium)
         LazyColumn { items(people) { Text(it, Modifier.fillMaxWidth().padding(12.dp)) } }
     }
 }
