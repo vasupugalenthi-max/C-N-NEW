@@ -561,7 +561,7 @@ private fun AccountLookupPage(tamil: Boolean, db: CNDatabase, modifier: Modifier
             HorizontalDivider()
             Text(if (tamil) "பில் / பரிவர்த்தனை வரலாறு" else "Bills / transaction history", style = MaterialTheme.typography.titleMedium)
             if (history.isEmpty()) Text(if (tamil) "பதிவுகள் இல்லை" else "No transactions yet")
-            LazyColumn { items(history) { Text(it, Modifier.fillMaxWidth().padding(vertical = 8.dp)) } }
+            history.forEach { entry -> Text(entry, Modifier.fillMaxWidth().padding(vertical = 8.dp)) }
         }
     }
 }
