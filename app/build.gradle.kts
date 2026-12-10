@@ -11,11 +11,11 @@ android {
     namespace = "com.cnnew.app"
     compileSdk = 36
     defaultConfig {
-        applicationId = "com.cnnew.app.test"
+        applicationId = "com.cnnew.app.test20261211"
         minSdk = 23
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.2-test"
+        versionCode = 4
+        versionName = "1.3-test"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
