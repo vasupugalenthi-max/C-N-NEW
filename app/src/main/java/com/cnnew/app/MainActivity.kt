@@ -64,6 +64,11 @@ private class CNDatabase(context: android.content.Context) :
         }
     }
     fun peopleWithType(): List<String> {
+        // Repair older records that may have an empty code even though the code column exists.
+        // Use the stable person ID so each existing account receives a repeatable code.
+        writableDatabase.execSQL(
+            "UPDATE people SET code = CASE WHEN type='Buyer' THEN 'B' ELSE 'S' END || printf('%04d', id) WHERE code IS NULL OR TRIM(code) = ''"
+        )
         val result = mutableListOf<String>()
         readableDatabase.rawQuery("SELECT name, phone, type, code FROM people ORDER BY name", null).use { c ->
             while (c.moveToNext()) {
@@ -71,7 +76,7 @@ private class CNDatabase(context: android.content.Context) :
                 val code = c.getString(3) ?: ""
                 val displayName = c.getString(0)
                 val personType = c.getString(2)
-                result.add((if (code.isNotBlank()) code + " • " else "") + displayName + " • " + personType + if (phone.isNotBlank()) " • " + phone else "")
+                result.add(code + " • " + displayName + " • " + personType + if (phone.isNotBlank()) " • " + phone else "")
             }
         }
         return result
