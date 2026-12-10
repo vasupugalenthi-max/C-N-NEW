@@ -30,7 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 private class CNDatabase(context: android.content.Context) :
-    SQLiteOpenHelper(context, "cnnew.db", null, 5) {
+    SQLiteOpenHelper(context, "cnnew.db", null, 6) {
     private val appContext = context
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE people(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT DEFAULT '', type TEXT NOT NULL DEFAULT 'Supplier', code TEXT NOT NULL DEFAULT '', place TEXT NOT NULL DEFAULT '')")
@@ -44,7 +44,15 @@ private class CNDatabase(context: android.content.Context) :
             db.execSQL("ALTER TABLE people ADD COLUMN code TEXT NOT NULL DEFAULT ''")
             db.execSQL("UPDATE people SET code = CASE WHEN type='Buyer' THEN 'B' ELSE 'S' END || printf('%04d', id)")
         }
-        if (oldVersion < 5) db.execSQL("ALTER TABLE people ADD COLUMN place TEXT NOT NULL DEFAULT ''")
+        if (oldVersion < 5 && !hasColumn(db, "people", "place")) db.execSQL("ALTER TABLE people ADD COLUMN place TEXT NOT NULL DEFAULT ''")
+        if (oldVersion == 5 && !hasColumn(db, "people", "place")) db.execSQL("ALTER TABLE people ADD COLUMN place TEXT NOT NULL DEFAULT ''")
+    }
+    private fun hasColumn(db: SQLiteDatabase, table: String, column: String): Boolean {
+        db.rawQuery("PRAGMA table_info($table)", null).use { cursor ->
+            val nameIndex = cursor.getColumnIndex("name")
+            while (cursor.moveToNext()) if (nameIndex >= 0 && cursor.getString(nameIndex) == column) return true
+        }
+        return false
     }
     fun addPerson(code: String, name: String, phone: String, place: String, type: String): Boolean {
         val cleanCode = code.trim()
@@ -294,7 +302,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val db = CNDatabase(this)
-        AutoBackup.ensureScheduled(this)
+        runCatching { AutoBackup.ensureScheduled(this) }
         setContent { CNNewApp(db) }
     }
 }
