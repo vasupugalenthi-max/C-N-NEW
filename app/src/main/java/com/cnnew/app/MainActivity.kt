@@ -17,15 +17,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 private class CNDatabase(context: android.content.Context) :
-    SQLiteOpenHelper(context, "cnnew.db", null, 2) {
+    SQLiteOpenHelper(context, "cnnew.db", null, 3) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE people(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT DEFAULT '', type TEXT NOT NULL DEFAULT 'Supplier')")
         db.execSQL("CREATE TABLE bills(id INTEGER PRIMARY KEY AUTOINCREMENT, person TEXT NOT NULL, details TEXT, amount REAL NOT NULL, date TEXT DEFAULT CURRENT_TIMESTAMP)")
+        db.execSQL("CREATE TABLE flower_entries(id INTEGER PRIMARY KEY AUTOINCREMENT, entry_date TEXT NOT NULL, farmer TEXT NOT NULL, flower_no INTEGER NOT NULL, flower_name TEXT NOT NULL, quantity REAL NOT NULL, unit TEXT NOT NULL, rate REAL NOT NULL, total REAL NOT NULL)")
     }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        if (oldVersion < 2) {
-            db.execSQL("ALTER TABLE people ADD COLUMN type TEXT NOT NULL DEFAULT 'Supplier'")
-        }
+        if (oldVersion < 2) db.execSQL("ALTER TABLE people ADD COLUMN type TEXT NOT NULL DEFAULT 'Supplier'")
+        if (oldVersion < 3) db.execSQL("CREATE TABLE IF NOT EXISTS flower_entries(id INTEGER PRIMARY KEY AUTOINCREMENT, entry_date TEXT NOT NULL, farmer TEXT NOT NULL, flower_no INTEGER NOT NULL, flower_name TEXT NOT NULL, quantity REAL NOT NULL, unit TEXT NOT NULL, rate REAL NOT NULL, total REAL NOT NULL)")
     }
     fun addPerson(name: String, phone: String, type: String) {
         writableDatabase.insert("people", null, ContentValues().apply {
@@ -48,6 +48,31 @@ private class CNDatabase(context: android.content.Context) :
             while (c.moveToNext()) result.add(c.getString(0))
         }
         return result
+    }
+    fun addFlower(date: String, farmer: String, number: Int, flower: String, quantity: Double, unit: String, rate: Double) {
+        writableDatabase.insert("flower_entries", null, ContentValues().apply {
+            put("entry_date", date); put("farmer", farmer); put("flower_no", number)
+            put("flower_name", flower); put("quantity", quantity); put("unit", unit)
+            put("rate", rate); put("total", quantity * rate)
+        })
+    }
+    fun flowerEntries(): List<String> {
+        val rows = mutableListOf<String>()
+        readableDatabase.rawQuery("SELECT entry_date, farmer, flower_name, quantity, unit, rate, total FROM flower_entries ORDER BY id DESC", null).use { c ->
+            while (c.moveToNext()) rows.add("${c.getString(0)} • ${c.getString(1)} • ${c.getString(2)} • ${c.getDouble(3)} ${c.getString(4)} × ₹${c.getDouble(5)} = ₹${c.getDouble(6)}")
+        }
+        return rows
+    }
+    fun flowerCount(): Int {
+        readableDatabase.rawQuery("SELECT COUNT(*) FROM flower_entries", null).use { c -> return if (c.moveToFirst()) c.getInt(0) else 0 }
+    }
+    fun flowerTotal(): Double {
+        readableDatabase.rawQuery("SELECT COALESCE(SUM(total),0) FROM flower_entries", null).use { c -> return if (c.moveToFirst()) c.getDouble(0) else 0.0 }
+    }
+    fun suppliers(): List<String> {
+        val rows = mutableListOf<String>()
+        readableDatabase.rawQuery("SELECT name FROM people WHERE type='Supplier' ORDER BY name", null).use { c -> while(c.moveToNext()) rows.add(c.getString(0)) }
+        return rows
     }
     fun addBill(person: String, details: String, amount: Double) {
         writableDatabase.insert("bills", null, ContentValues().apply {
@@ -94,6 +119,8 @@ private class CNDatabase(context: android.content.Context) :
             "Positive total: ₹${"%.2f".format(positive)}",
             "Negative total: ₹${"%.2f".format(negative)}",
             "Net total: ₹${"%.2f".format(net)}",
+            "Flower entries: ${flowerCount()}",
+            "Flower purchase total: ₹${"%.2f".format(flowerTotal())}",
             "Records are stored locally on this phone"
         )
     }
@@ -115,6 +142,7 @@ private fun CNNewApp(db: CNDatabase) {
     var people by remember { mutableStateOf(db.people()) }
     var peopleDisplay by remember { mutableStateOf(db.peopleWithType()) }
     var bills by remember { mutableStateOf(db.bills()) }
+    var flowerRows by remember { mutableStateOf(db.flowerEntries()) }
     val title = if (tamil) "C.N NEW" else "C.N NEW"
     MaterialTheme {
         Scaffold(
@@ -123,13 +151,14 @@ private fun CNNewApp(db: CNDatabase) {
             }) },
             bottomBar = {
                 NavigationBar {
-                    listOf("Home", "People", "Billing", "Ledger", "Reports").forEach { item ->
+                    listOf("Home", "People", "Flower", "Billing", "Ledger", "Reports").forEach { item ->
                         NavigationBarItem(
                             selected = page == item,
                             onClick = { page = item },
                             icon = {
                                 Icon(when (item) {
                                     "People" -> Icons.Default.People
+                                    "Flower" -> Icons.Default.LocalFlorist
                                     "Billing" -> Icons.Default.ReceiptLong
                                     "Ledger" -> Icons.Default.AccountBalance
                                     "Reports" -> Icons.Default.BarChart
@@ -139,6 +168,7 @@ private fun CNNewApp(db: CNDatabase) {
                             label = { Text(when (item) {
                                 "Home" -> if (tamil) "முகப்பு" else "Home"
                                 "People" -> if (tamil) "நபர்கள்" else "People"
+                                "Flower" -> if (tamil) "மலர் பதிவு" else "Flower Input"
                                 "Billing" -> if (tamil) "பில்லிங்" else "Billing"
                                 "Ledger" -> if (tamil) "கணக்கு" else "Ledger"
                                 else -> if (tamil) "அறிக்கை" else "Reports"
@@ -152,6 +182,9 @@ private fun CNNewApp(db: CNDatabase) {
                 "People" -> PeoplePage(tamil, peopleDisplay, onAdd = { name, phone, type ->
                     db.addPerson(name, phone, type); people = db.people(); peopleDisplay = db.peopleWithType()
                 }, Modifier.padding(padding))
+                "Flower" -> FlowerInputPage(tamil, db.suppliers(), flowerRows, onSave = { date, farmer, no, flower, qty, unit, rate ->
+                    db.addFlower(date, farmer, no, flower, qty, unit, rate); flowerRows = db.flowerEntries()
+                }, Modifier.padding(padding))
                 "Billing" -> BillingPage(tamil, people, bills, onSave = { person, details, amount ->
                     db.addBill(person, details, amount); bills = db.bills()
                 }, Modifier.padding(padding))
@@ -160,6 +193,62 @@ private fun CNNewApp(db: CNDatabase) {
                 else -> HomePage(tamil, people.size, bills.size, Modifier.padding(padding))
             }
         }
+    }
+}
+
+
+private val flowerNames = listOf("Malli", "Mullai", "Jaathi Malli", "Kanakambaram", "Rose", "Arali", "Samanthi", "Sampangi", "Vadamalli", "Kozhi Kondai", "Marikozhundhu", "Thulasi", "Lotus", "Panneer Rose", "Sevvanthi")
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FlowerInputPage(tamil: Boolean, farmers: List<String>, entries: List<String>,
+    onSave: (String, String, Int, String, Double, String, Double) -> Unit, modifier: Modifier = Modifier) {
+    var date by remember { mutableStateOf(java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())) }
+    var farmer by remember { mutableStateOf("") }
+    var farmerExpanded by remember { mutableStateOf(false) }
+    var flowerNo by remember { mutableIntStateOf(1) }
+    var quantity by remember { mutableStateOf("") }
+    var unit by remember { mutableStateOf("kg") }
+    var rate by remember { mutableStateOf("") }
+    val qty = quantity.toDoubleOrNull() ?: 0.0
+    val price = rate.toDoubleOrNull() ?: 0.0
+    Column(modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        Text(if (tamil) "மலர் வரவு பதிவு" else "Flower Input", style = MaterialTheme.typography.titleLarge)
+        OutlinedTextField(date, { date = it }, label = { Text(if (tamil) "தேதி (YYYY-MM-DD)" else "Date (YYYY-MM-DD)") }, modifier = Modifier.fillMaxWidth())
+        if (farmers.isNotEmpty()) {
+            ExposedDropdownMenuBox(expanded = farmerExpanded, onExpandedChange = { farmerExpanded = !farmerExpanded }) {
+                OutlinedTextField(farmer, { farmer = it }, readOnly = true, label = { Text(if (tamil) "விவசாயி / Supplier" else "Farmer / Supplier") },
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(farmerExpanded) }, modifier = Modifier.menuAnchor().fillMaxWidth())
+                ExposedDropdownMenu(expanded = farmerExpanded, onDismissRequest = { farmerExpanded = false }) {
+                    farmers.forEach { item -> DropdownMenuItem(text = { Text(item) }, onClick = { farmer = item; farmerExpanded = false }) }
+                }
+            }
+        } else OutlinedTextField(farmer, { farmer = it }, label = { Text(if (tamil) "விவசாயி பெயர்" else "Farmer name (add Supplier in People)") }, modifier = Modifier.fillMaxWidth())
+        Text(if (tamil) "மலர் வகை" else "Flower variety")
+        var flowerExpanded by remember { mutableStateOf(false) }
+        ExposedDropdownMenuBox(expanded = flowerExpanded, onExpandedChange = { flowerExpanded = !flowerExpanded }) {
+            OutlinedTextField("${flowerNo}. ${flowerNames[flowerNo-1]}", {}, readOnly = true,
+                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(flowerExpanded) }, modifier = Modifier.menuAnchor().fillMaxWidth())
+            ExposedDropdownMenu(expanded = flowerExpanded, onDismissRequest = { flowerExpanded = false }) {
+                flowerNames.forEachIndexed { index, name -> DropdownMenuItem(text = { Text("${index+1}. $name") }, onClick = { flowerNo = index+1; flowerExpanded = false }) }
+            }
+        }
+        OutlinedTextField(quantity, { quantity = it }, label = { Text(if (tamil) "அளவு" else "Quantity") }, modifier = Modifier.fillMaxWidth())
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = unit == "kg", onClick = { unit = "kg" }, label = { Text("Kg") })
+            FilterChip(selected = unit == "gram", onClick = { unit = "gram" }, label = { Text(if (tamil) "கிராம்" else "Gram") })
+        }
+        OutlinedTextField(rate, { rate = it }, label = { Text(if (tamil) "ஒரு அலகு விலை (₹)" else "Rate per $unit (₹)") }, modifier = Modifier.fillMaxWidth())
+        ElevatedCard(Modifier.fillMaxWidth()) { Text((if (tamil) "மொத்தம்: ₹" else "Total: ₹") + "%.2f".format(qty * price), Modifier.padding(16.dp), style = MaterialTheme.typography.titleLarge) }
+        Button(onClick = {
+            if (farmer.isNotBlank() && date.isNotBlank() && qty > 0 && price >= 0) {
+                onSave(date.trim(), farmer.trim(), flowerNo, flowerNames[flowerNo-1], qty, unit, price)
+                quantity = ""; rate = ""
+            }
+        }, modifier = Modifier.fillMaxWidth()) { Text(if (tamil) "மலர் பதிவை சேமி" else "Save flower entry") }
+        HorizontalDivider()
+        Text(if (tamil) "சமீபத்திய மலர் பதிவுகள்" else "Recent flower entries", style = MaterialTheme.typography.titleMedium)
+        LazyColumn { items(entries) { Text(it, Modifier.fillMaxWidth().padding(vertical = 8.dp)) } }
     }
 }
 
