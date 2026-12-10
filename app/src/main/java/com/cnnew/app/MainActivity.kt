@@ -263,6 +263,20 @@ private fun CNNewApp(db: CNDatabase) {
                 "Backup" -> BackupPage(tamil, backupMessage, { backupLauncher.launch("C-N-NEW-backup.db") }, { restoreLauncher.launch(arrayOf("*/*")) }, Modifier.padding(padding))
                 else -> HomePage(tamil, people.size, bills.size, Modifier.padding(padding))
             }
+        restoreCandidate?.let { uri ->
+            AlertDialog(
+                onDismissRequest = { restoreCandidate = null },
+                title = { Text(if (tamil) "காப்புப்பிரதியை மீட்டெடுக்கவா?" else "Restore this backup?") },
+                text = { Text(if (tamil) "தற்போதைய பதிவுகள் மாற்றப்படும்." else "This will replace the records currently stored on this phone.") },
+                confirmButton = { TextButton(onClick = {
+                    val result = runCatching { db.restoreFrom(uri) }
+                    backupMessage = if (result.isSuccess) "Backup restored successfully." else "Restore failed: " + (result.exceptionOrNull()?.message ?: "Unknown error")
+                    restoreCandidate = null
+                    if (result.isSuccess) (context as? ComponentActivity)?.recreate()
+                }) { Text(if (tamil) "மீட்டமை" else "Restore") } },
+                dismissButton = { TextButton(onClick = { restoreCandidate = null }) { Text(if (tamil) "ரத்து" else "Cancel") } }
+            )
+        }
         }
     }
 }
