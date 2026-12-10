@@ -224,13 +224,13 @@ private object AutoBackup {
             uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         )
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(DRIVE_TREE, uri.toString()).apply()
-        request(context)
+        request(context, true)
     }
 
     fun setFrequency(context: Context, value: String) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(FREQ, value).apply()
         schedule(context, value)
-        request(context)
+        request(context, true)
     }
 
     private fun schedule(context: Context, value: String) {
@@ -243,7 +243,8 @@ private object AutoBackup {
         }
     }
 
-    fun request(context: Context) {
+    fun request(context: Context, force: Boolean = false) {
+        if (!force && frequency(context) != "change") return
         val work = OneTimeWorkRequestBuilder<AutoBackupWorker>().build()
         WorkManager.getInstance(context).enqueueUniqueWork(
             "cnnew-change-backup", ExistingWorkPolicy.REPLACE, work
