@@ -49,6 +49,11 @@ private class CNDatabase(context: android.content.Context) :
         }
         if (oldVersion < 5 && !hasColumn(db, "people", "place")) db.execSQL("ALTER TABLE people ADD COLUMN place TEXT NOT NULL DEFAULT ''")
         if (oldVersion == 5 && !hasColumn(db, "people", "place")) db.execSQL("ALTER TABLE people ADD COLUMN place TEXT NOT NULL DEFAULT ''")
+        if (oldVersion < 7) createTradeTables(db)
+    }
+    private fun createTradeTables(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS supplier_trades(id INTEGER PRIMARY KEY AUTOINCREMENT, trade_no TEXT NOT NULL UNIQUE, trade_date TEXT NOT NULL, supplier TEXT NOT NULL, flower_name TEXT NOT NULL, weight REAL NOT NULL, unit TEXT NOT NULL, price REAL NOT NULL, total REAL NOT NULL, arrears REAL NOT NULL, notes TEXT NOT NULL)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS buyer_trades(id INTEGER PRIMARY KEY AUTOINCREMENT, trade_no TEXT NOT NULL UNIQUE, supplier_trade_id INTEGER NOT NULL, trade_date TEXT NOT NULL, buyer TEXT NOT NULL, weight REAL NOT NULL, price REAL NOT NULL, total REAL NOT NULL, arrears REAL NOT NULL, notes TEXT NOT NULL)")
     }
     private fun createTradeTables(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE IF NOT EXISTS supplier_trades(id INTEGER PRIMARY KEY AUTOINCREMENT, trade_no TEXT NOT NULL UNIQUE, trade_date TEXT NOT NULL, supplier TEXT NOT NULL, flower_name TEXT NOT NULL, weight REAL NOT NULL, unit TEXT NOT NULL, price REAL NOT NULL, total REAL NOT NULL, arrears REAL NOT NULL, notes TEXT NOT NULL)")
