@@ -796,6 +796,7 @@ private fun PeoplePage(tamil: Boolean, people: List<String>, db: CNDatabase, onA
     var type by remember { mutableStateOf("Supplier") }
     var message by remember { mutableStateOf("") }
     var deleteCode by remember { mutableStateOf<String?>(null) }
+    var editingCode by remember { mutableStateOf<String?>(null) }
     var undoAvailable by remember { mutableStateOf(db.hasUndoPerson()) }
     Column(modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(if (tamil) "நபர் பதிவு" else "Add person", style = MaterialTheme.typography.titleLarge)
@@ -814,14 +815,16 @@ private fun PeoplePage(tamil: Boolean, people: List<String>, db: CNDatabase, onA
         Button(onClick = {
             if (name.isBlank() || code.isBlank()) {
                 message = if (tamil) "பெயர் மற்றும் குறியீட்டு எண்ணை உள்ளிடவும்" else "Enter both name and your chosen code."
-            } else if (onAdd(code.trim(), name.trim(), phone.trim(), place.trim(), type)) {
-                name = ""; phone = ""; place = ""; code = ""; message = ""
             } else {
-                message = if (tamil) "இந்த குறியீட்டு எண் ஏற்கனவே உள்ளது" else "That code is already in use. Enter a different code."
+                val ok = if (editingCode == null) onAdd(code.trim(), name.trim(), phone.trim(), place.trim(), type)
+                    else db.updatePerson(editingCode!!, code.trim(), name.trim(), phone.trim(), place.trim(), type)
+                if (ok) { name=""; phone=""; place=""; code=""; message=""; editingCode=null }
+                else message = if (tamil) "இந்த குறியீட்டு எண் ஏற்கனவே உள்ளது" else "That code is already in use. Enter a different code."
             }
         }, modifier = Modifier.fillMaxWidth()) {
-            Text(if (tamil) "சேமி" else "Save")
+            Text(if (editingCode != null) "Save changes" else if (tamil) "சேமி" else "Save")
         }
+        if (editingCode != null) TextButton(onClick = { editingCode=null; code=""; name=""; phone=""; place=""; type="Supplier" }) { Text("Cancel edit") }
         HorizontalDivider()
         Text(if (tamil) "நபர்கள் மற்றும் குறியீடுகள்" else "People and their codes", style = MaterialTheme.typography.titleMedium)
         if (undoAvailable) OutlinedButton(onClick = {
@@ -830,6 +833,10 @@ private fun PeoplePage(tamil: Boolean, people: List<String>, db: CNDatabase, onA
         people.forEach { person ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Text(person, Modifier.weight(1f).padding(12.dp))
+                TextButton(onClick = {
+                    val c=person.substringBefore(" •")
+                    db.accountByCode(c)?.let { p -> editingCode=c; code=p[3]; name=p[0]; phone=p[1]; type=p[2]; place=p[4]; message="" }
+                }) { Text("Edit") }
                 TextButton(onClick = { deleteCode = person.substringBefore(" •") }) { Text("Delete") }
             }
         }
