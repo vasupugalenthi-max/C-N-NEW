@@ -485,7 +485,7 @@ private fun CNNewApp(db: CNDatabase) {
                     val saved = db.addPerson(code, name, phone, place, type)
                     if (saved) { people = db.people(); peopleDisplay = db.peopleWithType() }
                     saved
-                }, Modifier.padding(padding))
+                }, onRefresh = { people = db.people(); peopleDisplay = db.peopleWithType() }, Modifier.padding(padding))
                 "Trades" -> TradesManagementPage(tamil, db, Modifier.padding(padding))
                 "Billing" -> BillingPage(tamil, people, bills, onSave = { person, details, amount ->
                     db.addBill(person, details, amount); bills = db.bills()
@@ -813,7 +813,7 @@ private fun HomePage(tamil: Boolean, people: Int, bills: Int, onNavigate: (Strin
 }
 
 @Composable
-private fun PeoplePage(tamil: Boolean, people: List<String>, db: CNDatabase, onAdd: (String, String, String, String, String) -> Boolean, modifier: Modifier = Modifier) {
+private fun PeoplePage(tamil: Boolean, people: List<String>, db: CNDatabase, onAdd: (String, String, String, String, String) -> Boolean, onRefresh: () -> Unit, modifier: Modifier = Modifier) {
     var code by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
@@ -853,7 +853,7 @@ private fun PeoplePage(tamil: Boolean, people: List<String>, db: CNDatabase, onA
         HorizontalDivider()
         Text(if (tamil) "நபர்கள் மற்றும் குறியீடுகள்" else "People and their codes", style = MaterialTheme.typography.titleMedium)
         if (undoAvailable) OutlinedButton(onClick = {
-            if (db.undoDeletePerson()) { undoAvailable = false; message = "Person restored" }
+            if (db.undoDeletePerson()) { undoAvailable = false; message = "Person restored"; onRefresh() }
         }) { Text("Undo last deletion") }
         people.forEach { person ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -871,7 +871,7 @@ private fun PeoplePage(tamil: Boolean, people: List<String>, db: CNDatabase, onA
             text = { Text("Existing bills and trade records will be preserved. You can undo this deletion.") },
             confirmButton = { TextButton(onClick = {
                 val codeToDelete = deleteCode
-                if (codeToDelete != null && db.deletePerson(codeToDelete)) { undoAvailable = true; message = "Person deleted. Tap Undo to restore." }
+                if (codeToDelete != null && db.deletePerson(codeToDelete)) { undoAvailable = true; message = "Person deleted. Tap Undo to restore."; onRefresh() }
                 deleteCode = null
             }) { Text("Delete") } },
             dismissButton = { TextButton(onClick = { deleteCode = null }) { Text("Cancel") } }
