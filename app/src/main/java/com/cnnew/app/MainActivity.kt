@@ -5,6 +5,10 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.os.Bundle
 import android.net.Uri
+import android.content.Context
+import androidx.documentfile.provider.DocumentFile
+import androidx.work.*
+import java.util.concurrent.TimeUnit
 import android.database.sqlite.SQLiteDatabase as AndroidSQLiteDatabase
 import java.io.File
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -47,6 +51,7 @@ private class CNDatabase(context: android.content.Context) :
         writableDatabase.insertOrThrow("people", null, ContentValues().apply {
             put("name", name); put("phone", phone); put("type", type); put("code", cleanCode); put("place", place)
         })
+        AutoBackup.request(appContext)
         return true
     }
     fun accountByCode(code: String): List<String>? {
@@ -94,6 +99,7 @@ private class CNDatabase(context: android.content.Context) :
             put("flower_name", flower); put("quantity", quantity); put("unit", unit)
             put("rate", rate); put("total", quantity * rate)
         })
+        AutoBackup.request(appContext)
     }
     fun flowerEntries(): List<String> {
         val rows = mutableListOf<String>()
@@ -117,6 +123,7 @@ private class CNDatabase(context: android.content.Context) :
         writableDatabase.insert("bills", null, ContentValues().apply {
             put("person", person); put("details", details); put("amount", amount)
         })
+        AutoBackup.request(appContext)
     }
     fun bills(): List<String> {
         val result = mutableListOf<String>()
@@ -194,10 +201,96 @@ private class CNDatabase(context: android.content.Context) :
     }
 }
 
+private object AutoBackup {
+    private const val PREFS = "cnnew_auto_backup"
+    private const val FREQ = "frequency"
+    private const val DRIVE_TREE = "drive_tree"
+    private const val PERIODIC_NAME = "cnnew-periodic-backup"
+
+    fun ensureScheduled(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (!prefs.contains(FREQ)) setFrequency(context, "change")
+        else schedule(context, prefs.getString(FREQ, "change") ?: "change")
+    }
+
+    fun frequency(context: Context): String =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(FREQ, "change") ?: "change"
+
+    fun hasDriveFolder(context: Context): Boolean =
+        !context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(DRIVE_TREE, null).isNullOrBlank()
+
+    fun setDriveFolder(context: Context, uri: Uri) {
+        context.contentResolver.takePersistableUriPermission(
+            uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        )
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(DRIVE_TREE, uri.toString()).apply()
+        request(context)
+    }
+
+    fun setFrequency(context: Context, value: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(FREQ, value).apply()
+        schedule(context, value)
+        request(context)
+    }
+
+    private fun schedule(context: Context, value: String) {
+        val wm = WorkManager.getInstance(context)
+        wm.cancelUniqueWork(PERIODIC_NAME)
+        if (value == "daily" || value == "hourly") {
+            val hours = if (value == "daily") 24L else 1L
+            val work = PeriodicWorkRequestBuilder<AutoBackupWorker>(hours, TimeUnit.HOURS).build()
+            wm.enqueueUniquePeriodicWork(PERIODIC_NAME, ExistingPeriodicWorkPolicy.UPDATE, work)
+        }
+    }
+
+    fun request(context: Context) {
+        val work = OneTimeWorkRequestBuilder<AutoBackupWorker>().build()
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            "cnnew-change-backup", ExistingWorkPolicy.REPLACE, work
+        )
+    }
+
+    fun perform(context: Context): Boolean {
+        val helper = CNDatabase(context)
+        try {
+            helper.writableDatabase.rawQuery("PRAGMA wal_checkpoint(FULL)", null).use { c -> while (c.moveToNext()) { } }
+        } finally {
+            helper.close()
+        }
+        val source = context.getDatabasePath("cnnew.db")
+        if (!source.exists()) return false
+        val localDir = File(context.filesDir, "backups")
+        if (!localDir.exists()) localDir.mkdirs()
+        File(localDir, "C-N-NEW-latest.db").outputStream().use { out ->
+            source.inputStream().use { input -> input.copyTo(out) }
+        }
+
+        val treeText = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(DRIVE_TREE, null)
+        if (treeText.isNullOrBlank()) return true
+        val tree = DocumentFile.fromTreeUri(context, Uri.parse(treeText)) ?: return false
+        if (!tree.canWrite()) return false
+        tree.findFile("C-N-NEW-latest.db")?.delete()
+        val target = tree.createFile("application/octet-stream", "C-N-NEW-latest.db") ?: return false
+        context.contentResolver.openOutputStream(target.uri, "w")?.use { out ->
+            source.inputStream().use { input -> input.copyTo(out) }
+        } ?: return false
+        return true
+    }
+}
+
+private class AutoBackupWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
+    override fun doWork(): Result = try {
+        if (AutoBackup.perform(applicationContext)) Result.success() else Result.retry()
+    } catch (_: Exception) {
+        Result.retry()
+    }
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val db = CNDatabase(this)
+        AutoBackup.ensureScheduled(this)
         setContent { CNNewApp(db) }
     }
 }
@@ -214,6 +307,13 @@ private fun CNNewApp(db: CNDatabase) {
     var backupMessage by remember { mutableStateOf("") }
     var restoreCandidate by remember { mutableStateOf<Uri?>(null) }
     val context = LocalContext.current
+    var backupFrequency by remember { mutableStateOf(AutoBackup.frequency(context)) }
+    val driveFolderLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            val result = runCatching { AutoBackup.setDriveFolder(context, uri) }
+            backupMessage = if (result.isSuccess) "Google Drive folder connected. Automatic backup started." else "Could not connect folder: " + (result.exceptionOrNull()?.message ?: "Unknown error")
+        }
+    }
     val backupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.sqlite3")) { uri -> if (uri != null) { val result = runCatching { db.backupTo(uri) }; backupMessage = if (result.isSuccess) "Backup saved." else "Backup failed: " + (result.exceptionOrNull()?.message ?: "Unknown error") } }
     val restoreLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> restoreCandidate = uri }
     val title = if (tamil) "C.N NEW" else "C.N NEW"
@@ -270,7 +370,16 @@ private fun CNNewApp(db: CNDatabase) {
                 "Account" -> AccountLookupPage(tamil, db, Modifier.padding(padding))
                 "Ledger" -> SimpleListPage(if (tamil) "கணக்கு" else "Ledger", db.ledger(), Modifier.padding(padding))
                 "Reports" -> SimpleListPage(if (tamil) "அறிக்கைகள்" else "Reports", db.reportTotals(), Modifier.padding(padding))
-                "Backup" -> BackupPage(tamil, backupMessage, { backupLauncher.launch("C-N-NEW-backup.db") }, { restoreLauncher.launch(arrayOf("*/*")) }, Modifier.padding(padding))
+                "Backup" -> BackupPage(
+                    tamil, backupMessage,
+                    { backupLauncher.launch("C-N-NEW-backup.db") },
+                    { restoreLauncher.launch(arrayOf("*/*")) },
+                    backupFrequency,
+                    { value -> backupFrequency = value; AutoBackup.setFrequency(context, value) },
+                    { driveFolderLauncher.launch(null) },
+                    AutoBackup.hasDriveFolder(context),
+                    Modifier.padding(padding)
+                )
                 else -> HomePage(tamil, people.size, bills.size, Modifier.padding(padding))
             }
         restoreCandidate?.let { uri ->
@@ -294,22 +403,48 @@ private fun CNNewApp(db: CNDatabase) {
 
 
 @Composable
-private fun BackupPage(tamil: Boolean, message: String, onBackup: () -> Unit, onRestore: () -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text(if (tamil) "Google Drive காப்புப்பிரதி" else "Google Drive Backup", style = MaterialTheme.typography.titleLarge)
-        Text(if (tamil) "Google Drive திறந்ததும் உங்கள் Gmail கணக்கைத் தேர்ந்தெடுக்கவும். தேவையெனில் முதலில் Google கணக்கில் Sign in செய்யவும்." else "When Google Drive opens, choose your Gmail/Google account. If asked, sign in to Google there first. C.N NEW will not ask for or store your Gmail password.")
-        Text(if (tamil) "Backup செய்வது: 1. கீழே உள்ள Backup பொத்தானை அழுத்தவும். 2. Google Drive-ஐத் தேர்ந்தெடுக்கவும். 3. சரியான Gmail கணக்கைத் தேர்ந்தெடுக்கவும். 4. கோப்பைச் சேமிக்கவும்." else "BACKUP STEPS\n1. Tap Back up to Google Drive.\n2. Choose Google Drive in the save screen.\n3. Select the correct Google account if prompted.\n4. Choose a folder and tap Save.")
+private fun BackupPage(
+    tamil: Boolean,
+    message: String,
+    onBackup: () -> Unit,
+    onRestore: () -> Unit,
+    frequency: String,
+    onFrequencyChange: (String) -> Unit,
+    onChooseDrive: () -> Unit,
+    driveConnected: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(if (tamil) "தானியங்கி காப்புப்பிரதி" else "Automatic Backup", style = MaterialTheme.typography.titleLarge)
+        Text(if (tamil) "காப்புப்பிரதி போனிலும் Google Drive-லும் சேமிக்கப்படும்." else "Backups are saved on this phone and, after you select a Drive folder, in Google Drive too.")
+        Text(if (tamil) "Backup இடம்" else "Google Drive folder")
+        OutlinedButton(onClick = onChooseDrive, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Default.FolderOpen, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text(if (driveConnected) (if (tamil) "Drive கோப்புறை மாற்று" else "Change Google Drive folder") else (if (tamil) "Google Drive கோப்புறையைத் தேர்ந்தெடு" else "Choose Google Drive folder"))
+        }
+        Text(if (driveConnected) (if (tamil) "Google Drive இணைக்கப்பட்டுள்ளது" else "Google Drive folder selected") else (if (tamil) "Drive கோப்புறையை ஒருமுறை தேர்ந்தெடுக்கவும். அதன்பின் தானாக சேமிக்கும்." else "Choose a Google Drive folder once to enable automatic Drive copies."))
+        HorizontalDivider()
+        Text(if (tamil) "Backup நேரம்" else "Automatic backup frequency", style = MaterialTheme.typography.titleMedium)
+        listOf("change" to (if (tamil) "ஒவ்வொரு மாற்றத்திற்கும்" else "Every change"), "hourly" to (if (tamil) "ஒவ்வொரு மணிநேரமும்" else "Every hour"), "daily" to (if (tamil) "தினமும்" else "Every day")).forEach { (key, label) ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                RadioButton(selected = frequency == key, onClick = { onFrequencyChange(key) })
+                Text(label, modifier = Modifier.padding(start = 8.dp))
+            }
+        }
+        Text(if (tamil) "ஒவ்வொரு மாற்றம்: நபர், மலர் பதிவு அல்லது பரிவர்த்தனை சேமித்ததும் Backup உருவாகும்." else "Every change backs up after a person, flower entry or transaction is saved. Hourly and daily backups run automatically in the background.")
+        Text(if (tamil) "குறிப்பு: Drive backup-க்கு இணையம் தேவை. இணையம் இல்லாவிட்டாலும் போன் backup சேமிக்கப்படும்." else "Drive backups need internet access. Phone backups can still be made offline.")
         Button(onClick = onBackup, modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Default.CloudUpload, contentDescription = null)
             Spacer(Modifier.width(8.dp))
-            Text(if (tamil) "Google Drive-ல் Backup சேமி" else "Back up to Google Drive")
+            Text(if (tamil) "இப்போது Backup செய்" else "Back up now")
         }
         OutlinedButton(onClick = onRestore, modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Default.CloudDownload, contentDescription = null)
             Spacer(Modifier.width(8.dp))
             Text(if (tamil) "Backup-ஐ Restore செய்" else "Restore from backup")
         }
-        Text(if (tamil) "Restore: Drive-ல் உள்ள backup .db கோப்பைத் தேர்ந்தெடுக்கவும். உறுதிப்படுத்திய பிறகு இந்த போனில் உள்ள பதிவுகள் backup பதிவுகளால் மாற்றப்படும். App password அமைப்பை பின்னர் சேர்க்கலாம்." else "RESTORE STEPS\nChoose your saved C.N NEW .db backup from Google Drive. Confirm only when you want to replace this phone's current records. App-opening password protection can be added later; it is not enabled now.")
+        Text(if (tamil) "Restore செய்தால் தற்போதைய பதிவுகள் தேர்ந்தெடுத்த backup பதிவுகளால் மாற்றப்படும்." else "Restore replaces the records currently on this phone with the selected backup.")
         if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.primary)
     }
 }
