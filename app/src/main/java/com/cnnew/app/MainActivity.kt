@@ -45,6 +45,42 @@ private class CNDatabase(context: android.content.Context) :
         }
         return result
     }
+    fun ledger(): List<String> {
+        val result = mutableListOf<String>()
+        readableDatabase.rawQuery(
+            "SELECT person, SUM(amount), COUNT(*) FROM bills GROUP BY person ORDER BY person", null
+        ).use { c ->
+            while (c.moveToNext()) {
+                result.add("${c.getString(0)} • ${c.getInt(2)} entries • Balance: ₹${"%.2f".format(c.getDouble(1))}")
+            }
+        }
+        return result
+    }
+    fun reportTotals(): List<String> {
+        var positive = 0.0
+        var negative = 0.0
+        var net = 0.0
+        var count = 0
+        readableDatabase.rawQuery(
+            "SELECT COALESCE(SUM(CASE WHEN amount > 0 THEN amount ELSE 0 END),0), " +
+                "COALESCE(SUM(CASE WHEN amount < 0 THEN amount ELSE 0 END),0), " +
+                "COALESCE(SUM(amount),0), COUNT(*) FROM bills", null
+        ).use { c ->
+            if (c.moveToFirst()) {
+                positive = c.getDouble(0)
+                negative = c.getDouble(1)
+                net = c.getDouble(2)
+                count = c.getInt(3)
+            }
+        }
+        return listOf(
+            "Total entries: $count",
+            "Positive total: ₹${"%.2f".format(positive)}",
+            "Negative total: ₹${"%.2f".format(negative)}",
+            "Net total: ₹${"%.2f".format(net)}",
+            "Records are stored locally on this phone"
+        )
+    }
 }
 
 class MainActivity : ComponentActivity() {
@@ -102,11 +138,8 @@ private fun CNNewApp(db: CNDatabase) {
                 "Billing" -> BillingPage(tamil, people, bills, onSave = { person, details, amount ->
                     db.addBill(person, details, amount); bills = db.bills()
                 }, Modifier.padding(padding))
-                "Ledger" -> SimpleListPage(if (tamil) "கணக்கு" else "Ledger", bills, Modifier.padding(padding))
-                "Reports" -> SimpleListPage(if (tamil) "அறிக்கைகள்" else "Reports", listOf(
-                    if (tamil) "மொத்த பதிவுகள்: ${bills.size}" else "Total entries: ${bills.size}",
-                    if (tamil) "பதிவுகள் உள்ளூர் தொலைபேசியில் சேமிக்கப்படும்" else "Records are stored locally on this phone"
-                ), Modifier.padding(padding))
+                "Ledger" -> SimpleListPage(if (tamil) "கணக்கு" else "Ledger", db.ledger(), Modifier.padding(padding))
+                "Reports" -> SimpleListPage(if (tamil) "அறிக்கைகள்" else "Reports", db.reportTotals(), Modifier.padding(padding))
                 else -> HomePage(tamil, people.size, bills.size, Modifier.padding(padding))
             }
         }
