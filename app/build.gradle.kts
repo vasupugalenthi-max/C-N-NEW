@@ -14,7 +14,7 @@ android {
         applicationId = "com.cnnew.app.testbuild64.v3"
         minSdk = 23
         targetSdk = 36
-        versionCode = 9
+        versionCode = 10
         versionName = "1.8"
     }
     compileOptions {
