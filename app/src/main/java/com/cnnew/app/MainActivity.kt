@@ -30,10 +30,10 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
-private data class TradeRow(val id:Long,val tradeNo:String,val date:String,val supplier:String,val flower:String,val weight:Double,val unit:String,val price:Double,val total:Double,val arrears:Double,val notes:String,val sold:Double,val unsold:Double)
+private data class TradeRow(val id:Long,val tradeNo:String,val date:String,val supplier:String,val flower:String,val weight:Double,val unit:String,val price:Double,val total:Double,val arrears:Double,val notes:String,val sold:Double,val unsold:Double,val supplierCode:String)
 
 private class CNDatabase(context: android.content.Context) :
-    SQLiteOpenHelper(context, "cnnew.db", null, 8) {
+    SQLiteOpenHelper(context, "cnnew.db", null, 9) {
     private val appContext = context
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE people(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT DEFAULT '', type TEXT NOT NULL DEFAULT 'Supplier', code TEXT NOT NULL DEFAULT '', place TEXT NOT NULL DEFAULT '')")
@@ -53,10 +53,16 @@ private class CNDatabase(context: android.content.Context) :
         if (oldVersion == 5 && !hasColumn(db, "people", "place")) db.execSQL("ALTER TABLE people ADD COLUMN place TEXT NOT NULL DEFAULT ''")
         if (oldVersion < 7) createTradeTables(db)
         if (oldVersion < 8) createTradeUndoTables(db)
+        if (oldVersion < 9) {
+            if (!hasColumn(db, "supplier_trades", "supplier_code")) db.execSQL("ALTER TABLE supplier_trades ADD COLUMN supplier_code TEXT NOT NULL DEFAULT ''")
+            if (!hasColumn(db, "buyer_trades", "buyer_code")) db.execSQL("ALTER TABLE buyer_trades ADD COLUMN buyer_code TEXT NOT NULL DEFAULT ''")
+            db.execSQL("UPDATE supplier_trades SET supplier_code=COALESCE((SELECT code FROM people WHERE people.name=supplier AND people.type='Supplier' ORDER BY id LIMIT 1),'') WHERE supplier_code=''")
+            db.execSQL("UPDATE buyer_trades SET buyer_code=COALESCE((SELECT code FROM people WHERE people.name=buyer AND people.type='Buyer' ORDER BY id LIMIT 1),'') WHERE buyer_code=''")
+        }
     }
     private fun createTradeTables(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE IF NOT EXISTS supplier_trades(id INTEGER PRIMARY KEY AUTOINCREMENT, trade_no TEXT NOT NULL UNIQUE, trade_date TEXT NOT NULL, supplier TEXT NOT NULL, flower_name TEXT NOT NULL, weight REAL NOT NULL, unit TEXT NOT NULL, price REAL NOT NULL, total REAL NOT NULL, arrears REAL NOT NULL, notes TEXT NOT NULL)")
-        db.execSQL("CREATE TABLE IF NOT EXISTS buyer_trades(id INTEGER PRIMARY KEY AUTOINCREMENT, trade_no TEXT NOT NULL UNIQUE, supplier_trade_id INTEGER NOT NULL, trade_date TEXT NOT NULL, buyer TEXT NOT NULL, weight REAL NOT NULL, price REAL NOT NULL, total REAL NOT NULL, arrears REAL NOT NULL, notes TEXT NOT NULL)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS supplier_trades(id INTEGER PRIMARY KEY AUTOINCREMENT, trade_no TEXT NOT NULL UNIQUE, trade_date TEXT NOT NULL, supplier TEXT NOT NULL, supplier_code TEXT NOT NULL DEFAULT '', flower_name TEXT NOT NULL, weight REAL NOT NULL, unit TEXT NOT NULL, price REAL NOT NULL, total REAL NOT NULL, arrears REAL NOT NULL, notes TEXT NOT NULL)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS buyer_trades(id INTEGER PRIMARY KEY AUTOINCREMENT, trade_no TEXT NOT NULL UNIQUE, supplier_trade_id INTEGER NOT NULL, trade_date TEXT NOT NULL, buyer TEXT NOT NULL, buyer_code TEXT NOT NULL DEFAULT '', weight REAL NOT NULL, price REAL NOT NULL, total REAL NOT NULL, arrears REAL NOT NULL, notes TEXT NOT NULL)")
     }
     private fun createTradeUndoTables(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE IF NOT EXISTS undo_supplier_trades AS SELECT * FROM supplier_trades WHERE 0")
@@ -270,28 +276,28 @@ private class CNDatabase(context: android.content.Context) :
     }
     fun tradeRows(): List<TradeRow> {
         val rows=mutableListOf<TradeRow>()
-        readableDatabase.rawQuery("SELECT s.id,s.trade_no,s.trade_date,s.supplier,s.flower_name,s.weight,s.unit,s.price,s.total,s.arrears,s.notes,COALESCE((SELECT SUM(b.weight) FROM buyer_trades b WHERE b.supplier_trade_id=s.id),0) FROM supplier_trades s ORDER BY s.id DESC",null).use { c -> while(c.moveToNext()) { val w=c.getDouble(5); val sold=c.getDouble(11); rows.add(TradeRow(c.getLong(0),c.getString(1),c.getString(2),c.getString(3),c.getString(4),w,c.getString(6),c.getDouble(7),c.getDouble(8),c.getDouble(9),c.getString(10),sold,(w-sold).coerceAtLeast(0.0))) } }
+        readableDatabase.rawQuery("SELECT s.id,s.trade_no,s.trade_date,s.supplier,s.flower_name,s.weight,s.unit,s.price,s.total,s.arrears,s.notes,COALESCE((SELECT SUM(b.weight) FROM buyer_trades b WHERE b.supplier_trade_id=s.id),0),s.supplier_code FROM supplier_trades s ORDER BY s.id DESC",null).use { c -> while(c.moveToNext()) { val w=c.getDouble(5); val sold=c.getDouble(11); rows.add(TradeRow(c.getLong(0),c.getString(1),c.getString(2),c.getString(3),c.getString(4),w,c.getString(6),c.getDouble(7),c.getDouble(8),c.getDouble(9),c.getString(10),sold,(w-sold).coerceAtLeast(0.0),c.getString(12) ?: "")) } }
         return rows
     }
-    fun updateSupplierTrade(id:Long,date:String,supplier:String,flower:String,weight:Double,unit:String,price:Double,arrears:Double,notes:String):Boolean {
+    fun updateSupplierTrade(id:Long,date:String,supplier:String,supplierCode:String,flower:String,weight:Double,unit:String,price:Double,arrears:Double,notes:String):Boolean {
         if(date.isBlank()||supplier.isBlank()||weight<=0||price<0) return false
         val db=writableDatabase
         val allocated=db.rawQuery("SELECT COALESCE(SUM(weight),0) FROM buyer_trades WHERE supplier_trade_id=?",arrayOf(id.toString())).use { c -> if(c.moveToFirst()) c.getDouble(0) else 0.0 }
         if(weight+0.000001<allocated) return false
         val changed=db.update("supplier_trades",ContentValues().apply {
-            put("trade_date",date); put("supplier",supplier); put("flower_name",flower); put("weight",weight)
+            put("trade_date",date); put("supplier",supplier); put("supplier_code",supplierCode); put("flower_name",flower); put("weight",weight)
             put("unit",unit); put("price",price); put("total",kotlin.math.floor(weight*price)); put("arrears",arrears); put("notes",notes)
         },"id=?",arrayOf(id.toString()))>0
         if(changed) AutoBackup.request(appContext)
         return changed
     }
-    fun saveSupplierTrade(date:String,supplier:String,flower:String,weight:Double,unit:String,price:Double,arrears:Double,notes:String):Boolean {
+    fun saveSupplierTrade(date:String,supplier:String,supplierCode:String,flower:String,weight:Double,unit:String,price:Double,arrears:Double,notes:String):Boolean {
         if(date.isBlank()||supplier.isBlank()||weight<=0||price<0) return false
         val n=readableDatabase.rawQuery("SELECT COUNT(*) FROM supplier_trades WHERE trade_date=?",arrayOf(date)).use { c -> if(c.moveToFirst()) c.getInt(0)+1 else 1 }
-        writableDatabase.insertOrThrow("supplier_trades",null,ContentValues().apply { put("trade_no",date+"/S"+String.format(java.util.Locale.US,"%03d",n)); put("trade_date",date); put("supplier",supplier); put("flower_name",flower); put("weight",weight); put("unit",unit); put("price",price); put("total",kotlin.math.floor(weight*price)); put("arrears",arrears); put("notes",notes) })
+        writableDatabase.insertOrThrow("supplier_trades",null,ContentValues().apply { put("trade_no",date+"/S"+String.format(java.util.Locale.US,"%03d",n)); put("trade_date",date); put("supplier",supplier); put("supplier_code",supplierCode); put("flower_name",flower); put("weight",weight); put("unit",unit); put("price",price); put("total",kotlin.math.floor(weight*price)); put("arrears",arrears); put("notes",notes) })
         AutoBackup.request(appContext); return true
     }
-    fun saveBuyerTrade(id:Long,buyer:String,weight:Double,price:Double,arrears:Double,notes:String):String? {
+    fun saveBuyerTrade(id:Long,buyer:String,buyerCode:String,weight:Double,price:Double,arrears:Double,notes:String):String? {
         if(buyer.isBlank()||weight<=0||price<0) return "வாங்குபவர், எடை, விலையை சரிபார்க்கவும்"
         val db=writableDatabase; db.beginTransaction()
         try {
@@ -299,7 +305,7 @@ private class CNDatabase(context: android.content.Context) :
             db.rawQuery("SELECT trade_date,weight-COALESCE((SELECT SUM(weight) FROM buyer_trades WHERE supplier_trade_id=?),0) FROM supplier_trades WHERE id=?",arrayOf(id.toString(),id.toString())).use { c -> if(!c.moveToFirst()) return "சப்ளையர் பதிவு இல்லை"; date=c.getString(0); remaining=c.getDouble(1) }
             if(weight>remaining+0.000001) return "வாங்குபவர் எடை மீதமுள்ள எடையை விட அதிகம். மீதி: $remaining"
             val n=db.rawQuery("SELECT COUNT(*) FROM buyer_trades WHERE trade_date=?",arrayOf(date)).use { c -> if(c.moveToFirst()) c.getInt(0)+1 else 1 }
-            db.insertOrThrow("buyer_trades",null,ContentValues().apply { put("trade_no",date+"/B"+String.format(java.util.Locale.US,"%03d",n)); put("supplier_trade_id",id); put("trade_date",date); put("buyer",buyer); put("weight",weight); put("price",price); put("total",kotlin.math.ceil(weight*price)); put("arrears",arrears); put("notes",notes) })
+            db.insertOrThrow("buyer_trades",null,ContentValues().apply { put("trade_no",date+"/B"+String.format(java.util.Locale.US,"%03d",n)); put("supplier_trade_id",id); put("trade_date",date); put("buyer",buyer); put("buyer_code",buyerCode); put("weight",weight); put("price",price); put("total",kotlin.math.ceil(weight*price)); put("arrears",arrears); put("notes",notes) })
             db.setTransactionSuccessful(); AutoBackup.request(appContext); return null
         } catch(e:Exception) { return e.message ?: "சேமிக்க முடியவில்லை" } finally { db.endTransaction() }
     }
@@ -340,13 +346,13 @@ private class CNDatabase(context: android.content.Context) :
     }
     fun buyerEditRows(id:Long):List<List<String>> {
         val out=mutableListOf<List<String>>()
-        readableDatabase.rawQuery("SELECT trade_no,buyer,weight,price,arrears,notes FROM buyer_trades WHERE supplier_trade_id=? ORDER BY id",arrayOf(id.toString())).use { c ->
-            while(c.moveToNext()) out.add(listOf(c.getString(0),c.getString(1),c.getDouble(2).toString(),c.getDouble(3).toString(),c.getDouble(4).toString(),c.getString(5)))
+        readableDatabase.rawQuery("SELECT trade_no,buyer,weight,price,arrears,notes,buyer_code FROM buyer_trades WHERE supplier_trade_id=? ORDER BY id",arrayOf(id.toString())).use { c ->
+            while(c.moveToNext()) out.add(listOf(c.getString(0),c.getString(1),c.getDouble(2).toString(),c.getDouble(3).toString(),c.getDouble(4).toString(),c.getString(5),c.getString(6) ?: ""))
         }
         return out
     }
-    fun buyerRows(id:Long):List<String> { val r=mutableListOf<String>(); readableDatabase.rawQuery("SELECT trade_no,buyer,weight,price,total,arrears,notes FROM buyer_trades WHERE supplier_trade_id=? ORDER BY id",arrayOf(id.toString())).use { c -> while(c.moveToNext()) r.add(c.getString(0)+" • "+c.getString(1)+" • "+c.getDouble(2)+" × ₹"+c.getDouble(3)+" = ₹"+c.getDouble(4)+" • R.Cash ₹"+c.getDouble(5)+" • "+c.getString(6)) }; return r }
-    fun updateBuyerTrade(tradeNo:String,buyer:String,weight:Double,price:Double,arrears:Double,notes:String):String? {
+    fun buyerRows(id:Long):List<String> { val r=mutableListOf<String>(); readableDatabase.rawQuery("SELECT trade_no,buyer,weight,price,total,arrears,notes,buyer_code FROM buyer_trades WHERE supplier_trade_id=? ORDER BY id",arrayOf(id.toString())).use { c -> while(c.moveToNext()) r.add(c.getString(0)+" • "+c.getString(1)+" • "+c.getDouble(2)+" × ₹"+c.getDouble(3)+" = ₹"+c.getDouble(4)+" • R.Cash ₹"+c.getDouble(5)+" • "+c.getString(6)+" • Buyer Code: "+c.getString(7)) }; return r }
+    fun updateBuyerTrade(tradeNo:String,buyer:String,buyerCode:String,weight:Double,price:Double,arrears:Double,notes:String):String? {
         if(buyer.isBlank()||weight<=0||price<0) return "Check buyer, weight and price"
         val db=writableDatabase
         db.rawQuery("SELECT supplier_trade_id FROM buyer_trades WHERE trade_no=?",arrayOf(tradeNo)).use { c ->
@@ -356,10 +362,14 @@ private class CNDatabase(context: android.content.Context) :
             if(weight>remaining+0.000001) return "Buyer weight exceeds available balance: $remaining"
         }
         val changed=db.update("buyer_trades",ContentValues().apply {
-            put("buyer",buyer); put("weight",weight); put("price",price); put("total",kotlin.math.ceil(weight*price)); put("arrears",arrears); put("notes",notes)
+            put("buyer",buyer); put("buyer_code",buyerCode); put("weight",weight); put("price",price); put("total",kotlin.math.ceil(weight*price)); put("arrears",arrears); put("notes",notes)
         },"trade_no=?",arrayOf(tradeNo))
         if(changed>0) AutoBackup.request(appContext)
         return if(changed>0) null else "Could not update buyer trade"
+    }
+    fun buyerMatchesTrade(id:Long, query:String):Boolean {
+        val like="%"+query+"%"
+        return readableDatabase.rawQuery("SELECT COUNT(*) FROM buyer_trades WHERE supplier_trade_id=? AND (trade_no LIKE ? OR buyer LIKE ? COLLATE NOCASE OR buyer_code LIKE ? COLLATE NOCASE)",arrayOf(id.toString(),like,like,like)).use { c -> c.moveToFirst() && c.getInt(0)>0 }
     }
     fun addBill(person: String, details: String, amount: Double) {
         writableDatabase.insert("bills", null, ContentValues().apply {
@@ -767,11 +777,6 @@ private fun TradesManagementPage(tamil: Boolean, db: CNDatabase, modifier: Modif
     var editingSupplierId by remember { mutableStateOf<Long?>(null) }
     var deleteSupplierId by remember { mutableStateOf<Long?>(null) }
     var deleteBuyerNo by remember { mutableStateOf<String?>(null) }
-    var showAddBuyer by remember { mutableStateOf(false) }
-    var newBuyerCode by remember { mutableStateOf("") }; var newBuyerName by remember { mutableStateOf("") }
-    var newBuyerPhone by remember { mutableStateOf("") }; var newBuyerPlace by remember { mutableStateOf("") }
-    var newBuyerWeight by remember { mutableStateOf("") }; var newBuyerPrice by remember { mutableStateOf("") }
-    var newBuyerArrears by remember { mutableStateOf("") }; var newBuyerNotes by remember { mutableStateOf("") }
     val scrollState=rememberScrollState()
     val scope=rememberCoroutineScope()
     val chosen=trades.firstOrNull{it.id==selectedId} ?: trades.firstOrNull()
@@ -793,8 +798,10 @@ private fun TradesManagementPage(tamil: Boolean, db: CNDatabase, modifier: Modif
             OutlinedTextField(flower,{},readOnly=true,label={Text("மலர் வகை")},trailingIcon={ExposedDropdownMenuDefaults.TrailingIcon(fe)},modifier=Modifier.menuAnchor().fillMaxWidth())
             ExposedDropdownMenu(fe,{fe=false}){flowerNames.forEach{DropdownMenuItem(text={Text(it)},onClick={flower=it;fe=false})}}
         }
-        OutlinedTextField(price,{price=it},label={Text("Supplier price")},modifier=Modifier.fillMaxWidth())
-        OutlinedTextField(weight,{weight=it},label={Text("Weight")},modifier=Modifier.fillMaxWidth())
+        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(price,{price=it},label={Text("Supplier price")},modifier=Modifier.weight(1f),singleLine=true)
+            OutlinedTextField(weight,{weight=it},label={Text("Weight")},modifier=Modifier.weight(1f),singleLine=true)
+        }
         Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){FilterChip(unit=="kg",{unit="kg"},{Text("Kg")});FilterChip(unit=="gram",{unit="gram"},{Text("Gram")})}
         Text("Supplier total (round down): ₹${kotlin.math.floor(q*p).toLong()}",style=MaterialTheme.typography.titleMedium)
         Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){OutlinedTextField(arrears,{arrears=it},label={Text("R.பற்று")},modifier=Modifier.weight(1f));OutlinedTextField(notes,{notes=it},label={Text("Notes")},modifier=Modifier.weight(1f))}
@@ -802,8 +809,8 @@ private fun TradesManagementPage(tamil: Boolean, db: CNDatabase, modifier: Modif
             val parsed=runCatching{java.text.SimpleDateFormat("dd.MM.yyyy",java.util.Locale.US).apply{isLenient=false}.parse(date)?.let{java.text.SimpleDateFormat("dd.MM.yyyy",java.util.Locale.US).format(it)}}.getOrNull()
             if(parsed!=date||supplier.isBlank()||q<=0||p<0) message="Check date, supplier, weight and price."
             else {
-                val ok=if(editingSupplierId!=null) db.updateSupplierTrade(editingSupplierId!!,date,supplier,flower,q,unit,p,arrears.toDoubleOrNull()?:0.0,notes)
-                    else db.saveSupplierTrade(date,supplier,flower,q,unit,p,arrears.toDoubleOrNull()?:0.0,notes)
+                val ok=if(editingSupplierId!=null) db.updateSupplierTrade(editingSupplierId!!,date,supplier,supplierCode,flower,q,unit,p,arrears.toDoubleOrNull()?:0.0,notes)
+                    else db.saveSupplierTrade(date,supplier,supplierCode,flower,q,unit,p,arrears.toDoubleOrNull()?:0.0,notes)
                 if(ok){message=if(editingSupplierId!=null)"Supplier trade updated" else "Supplier trade saved";editingSupplierId=null;weight="";price="";arrears="";notes="";refresh++}
                 else message="Could not save. Check allocated weight and details."
             }
@@ -832,60 +839,26 @@ private fun TradesManagementPage(tamil: Boolean, db: CNDatabase, modifier: Modif
             Button(onClick={
                 if(buyers.isEmpty()) message="Add Buyer in People first."
                 else if(editingBuyerTradeNo!=null) {
-                    val err=db.updateBuyerTrade(editingBuyerTradeNo!!,buyer,bq,bp,buyerArrears.toDoubleOrNull()?:0.0,buyerNotes)
+                    val err=db.updateBuyerTrade(editingBuyerTradeNo!!,buyer,buyerCode,bq,bp,buyerArrears.toDoubleOrNull()?:0.0,buyerNotes)
                     if(err==null){message="Buyer trade updated";editingBuyerTradeNo=null;buyerWeight="";buyerPrice="";buyerArrears="";buyerNotes="";refresh++}else message=err
-                } else {val err=db.saveBuyerTrade(chosen.id,buyer,bq,bp,buyerArrears.toDoubleOrNull()?:0.0,buyerNotes)
+                } else {val err=db.saveBuyerTrade(chosen.id,buyer,buyerCode,bq,bp,buyerArrears.toDoubleOrNull()?:0.0,buyerNotes)
                     if(err==null){message="Buyer trade saved";buyerWeight="";buyerPrice="";buyerArrears="";buyerNotes="";refresh++}else message=err}
             },modifier=Modifier.fillMaxWidth(),enabled=buyers.isNotEmpty()){Text(if(editingBuyerTradeNo!=null)"Save changes" else "Save buyer trade")}
             if(editingBuyerTradeNo!=null) TextButton(onClick={editingBuyerTradeNo=null;buyerWeight="";buyerPrice="";buyerArrears="";buyerNotes=""}){Text("Cancel edit")}
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
                 Text("Buyer allocations",style=MaterialTheme.typography.titleMedium)
-                OutlinedButton(onClick={showAddBuyer=true},contentPadding=PaddingValues(horizontal=10.dp,vertical=4.dp)){Text("+ Add Buyer")}
             }
             db.buyerEditRows(chosen.id).forEach{row->
                 ElevatedCard(Modifier.fillMaxWidth()){Column(Modifier.padding(8.dp)){
                     Text(db.buyerRows(chosen.id).firstOrNull{it.startsWith(row[0])}?:row[0])
                     Row {
-                        TextButton(onClick={editingBuyerTradeNo=row[0];buyer=row[1];buyerCode=db.codeByName(row[1],"Buyer");buyerWeight=row[2];buyerPrice=row[3];buyerArrears=row[4];buyerNotes=row[5];message="Editing ${row[0]}"}){Text("Edit")}
+                        TextButton(onClick={editingBuyerTradeNo=row[0];buyer=row[1];buyerCode=row[6];buyerWeight=row[2];buyerPrice=row[3];buyerArrears=row[4];buyerNotes=row[5];message="Editing ${row[0]}"}){Text("Edit")}
                         TextButton(onClick={deleteBuyerNo=row[0]}){Text("Delete")}
                     }
                 }}
             }
         } else Text("Save a supplier trade first.")
         if(db.hasUndoTrade()) OutlinedButton(onClick={if(db.undoDeleteTrade()){message="Trade restored";refresh++}}){Text("Undo last trade deletion")}
-        if(showAddBuyer) AlertDialog(
-            onDismissRequest={showAddBuyer=false},title={Text("Add Buyer for Unsold Weight")},
-            text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
-                Text("Unsold balance: ${chosen?.unsold ?: 0.0} ${chosen?.unit ?: ""}")
-                OutlinedTextField(newBuyerCode,{value ->
-                    newBuyerCode=value.trim()
-                    val person=db.accountByCode(newBuyerCode)
-                    if(person!=null && person[2]=="Buyer") newBuyerName=person[0]
-                },label={Text("Buyer Code")},singleLine=true)
-                OutlinedTextField(newBuyerName,{newBuyerName=it},label={Text("Buyer Name")},singleLine=true)
-                OutlinedTextField(newBuyerPhone,{newBuyerPhone=it},label={Text("Phone (new buyer)")},singleLine=true)
-                OutlinedTextField(newBuyerPlace,{newBuyerPlace=it},label={Text("Place (new buyer)")},singleLine=true)
-                OutlinedTextField(newBuyerPrice,{newBuyerPrice=it},label={Text("Buyer Price")},singleLine=true)
-                OutlinedTextField(newBuyerWeight,{newBuyerWeight=it},label={Text("Weight to allocate")},singleLine=true)
-                Text("Buyer total (round up): ₹${kotlin.math.ceil((newBuyerWeight.toDoubleOrNull()?:0.0)*(newBuyerPrice.toDoubleOrNull()?:0.0)).toLong()}")
-                OutlinedTextField(newBuyerArrears,{newBuyerArrears=it},label={Text("R.Cash")},singleLine=true)
-                OutlinedTextField(newBuyerNotes,{newBuyerNotes=it},label={Text("Notes")},singleLine=true)
-            }},
-            confirmButton={TextButton(onClick={
-                val id=chosen?.id
-                val err=if(id==null) "Select a supplier trade first." else db.addBuyerAndAllocate(
-                    id,newBuyerCode,newBuyerName,newBuyerPhone,newBuyerPlace,
-                    newBuyerWeight.toDoubleOrNull()?:0.0,newBuyerPrice.toDoubleOrNull()?:-1.0,
-                    newBuyerArrears.toDoubleOrNull()?:0.0,newBuyerNotes)
-                if(err==null){
-                    buyerCode=newBuyerCode; buyer=newBuyerName
-                    newBuyerCode="";newBuyerName="";newBuyerPhone="";newBuyerPlace=""
-                    newBuyerWeight="";newBuyerPrice="";newBuyerArrears="";newBuyerNotes=""
-                    showAddBuyer=false;message="Buyer added and unsold weight allocated.";refresh++
-                } else message=err
-            }){Text("Save & Allocate")}},
-            dismissButton={TextButton(onClick={showAddBuyer=false}){Text("Cancel")}}
-        )
         deleteSupplierId?.let { id -> AlertDialog(
             onDismissRequest={deleteSupplierId=null},title={Text("Delete supplier trade?")},
             text={Text("This also removes its buyer allocations. You can undo this deletion.")},
@@ -898,14 +871,17 @@ private fun TradesManagementPage(tamil: Boolean, db: CNDatabase, modifier: Modif
             confirmButton={TextButton(onClick={if(db.deleteBuyerTrade(no)){message="Buyer allocation deleted. Undo is available.";refresh++};deleteBuyerNo=null}){Text("Delete")}},
             dismissButton={TextButton(onClick={deleteBuyerNo=null}){Text("Cancel")}}
         )}
-        HorizontalDivider();Text("Supplier trades / unsold weight",style=MaterialTheme.typography.titleLarge)
-        trades.forEach{t->ElevatedCard(Modifier.fillMaxWidth()){Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
-            Text(t.tradeNo,style=MaterialTheme.typography.titleMedium);Text("${t.date} • ${t.supplier} • ${t.flower}")
+        HorizontalDivider();Text("Saved Trades",style=MaterialTheme.typography.titleLarge)
+        var tradeSearch by remember { mutableStateOf("") }
+        OutlinedTextField(tradeSearch,{tradeSearch=it},label={Text("Search date, bill no., supplier/buyer code or name, flower")},modifier=Modifier.fillMaxWidth(),singleLine=true,trailingIcon={if(tradeSearch.isNotBlank()) TextButton(onClick={tradeSearch=""}){Text("Clear")}})
+        val filteredTrades=trades.filter { t -> val term=tradeSearch.trim(); term.isBlank() || listOf(t.date,t.tradeNo,t.supplierCode,t.supplier,t.flower).any { it.contains(term,ignoreCase=true) } || db.buyerMatchesTrade(t.id,term) }
+        filteredTrades.forEach{t->ElevatedCard(Modifier.fillMaxWidth()){Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+            Text(t.tradeNo,style=MaterialTheme.typography.titleMedium);Text("${t.date} • Supplier Code: ${t.supplierCode} • ${t.supplier} • ${t.flower}")
             Text("${t.weight} ${t.unit} × ₹${t.price} = ₹${t.total.toLong()}")
             Text("Allocated: ${t.sold} ${t.unit}    Unsold: ${t.unsold} ${t.unit}",color=MaterialTheme.colorScheme.primary)
             Text("R.பற்று ₹${t.arrears} • ${t.notes}")
             Row {
-                TextButton(onClick={editingSupplierId=t.id;date=t.date;supplier=t.supplier;supplierCode=db.codeByName(t.supplier,"Supplier");flower=t.flower;weight=t.weight.toString();unit=t.unit;price=t.price.toString();arrears=t.arrears.toString();notes=t.notes;message="Editing ${t.tradeNo}";scope.launch { scrollState.animateScrollTo(0) }}){Text("Edit")}
+                TextButton(onClick={editingSupplierId=t.id;date=t.date;supplier=t.supplier;supplierCode=t.supplierCode;flower=t.flower;weight=t.weight.toString();unit=t.unit;price=t.price.toString();arrears=t.arrears.toString();notes=t.notes;message="Editing ${t.tradeNo}";scope.launch { scrollState.animateScrollTo(0) }}){Text("Edit")}
                 TextButton(onClick={deleteSupplierId=t.id}){Text("Delete")}
             }
         }}}
