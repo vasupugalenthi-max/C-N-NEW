@@ -1051,7 +1051,8 @@ private fun PeoplePage(tamil: Boolean, people: List<String>, db: CNDatabase, onA
         if (undoAvailable) item {
             OutlinedButton(onClick = { if (db.undoDeletePerson()) { undoAvailable = false; message = "Person restored"; onRefresh() } }) { Text("Undo last deletion") }
         }
-        items(people) { person ->
+        items(count = people.size) { index ->
+            val person = people[index]
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Text(person, Modifier.weight(1f).padding(12.dp))
                 TextButton(onClick = {
