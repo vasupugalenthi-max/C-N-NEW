@@ -992,44 +992,48 @@ private fun PeoplePage(tamil: Boolean, people: List<String>, db: CNDatabase, onA
     var deleteCode by remember { mutableStateOf<String?>(null) }
     var editingCode by remember { mutableStateOf<String?>(null) }
     var undoAvailable by remember { mutableStateOf(db.hasUndoPerson()) }
-    Column(modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(if (tamil) "நபர் பதிவு" else "Add person", style = MaterialTheme.typography.titleLarge)
         OutlinedTextField(code, { code = it.filter { ch -> ch.isDigit() } }, label = { Text(if (tamil) "குறியீட்டு எண்" else "Code number (1, 2, 3...)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-        OutlinedTextField(name, { name = it }, label = { Text(if (tamil) "பெயர்" else "Name") }, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(phone, { phone = it }, label = { Text(if (tamil) "தொலைபேசி" else "Phone number") }, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(place, { place = it }, label = { Text(if (tamil) "ஊர் / இடம்" else "Place") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(name, { name = it }, label = { Text(if (tamil) "பெயர்" else "Name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(phone, { phone = it }, label = { Text(if (tamil) "தொலைபேசி" else "Phone number") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(place, { place = it }, label = { Text(if (tamil) "ஊர் / இடம்" else "Place") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         Text(if (tamil) "வகை / Type" else "Person type", style = MaterialTheme.typography.titleMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            FilterChip(selected = type == "Supplier", onClick = { type = "Supplier" },
-                label = { Text(if (tamil) "சப்ளையர்" else "Supplier") })
-            FilterChip(selected = type == "Buyer", onClick = { type = "Buyer" },
-                label = { Text(if (tamil) "வாங்குபவர்" else "Buyer") })
+            FilterChip(selected = type == "Supplier", onClick = { type = "Supplier" }, label = { Text(if (tamil) "சப்ளையர்" else "Supplier") })
+            FilterChip(selected = type == "Buyer", onClick = { type = "Buyer" }, label = { Text(if (tamil) "வாங்குபவர்" else "Buyer") })
         }
         if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.error)
         Button(onClick = {
             if (name.isBlank() || code.isBlank()) {
-                message = if (tamil) "பெயர் மற்றும் குறியீட்டு எண்ணை உள்ளிடவும்" else "Enter both name and your chosen code."
+                message = if (tamil) "பெயர் மற்றும் குறியீட்டு எண்ணை உள்ளிடவும்" else "Enter both name and code."
             } else {
-                val ok = if (editingCode == null) onAdd(code.trim(), name.trim(), phone.trim(), place.trim(), type)
+                val wasEditing = editingCode != null
+                val result = runCatching {
+                    if (!wasEditing) onAdd(code.trim(), name.trim(), phone.trim(), place.trim(), type)
                     else db.updatePerson(editingCode!!, code.trim(), name.trim(), phone.trim(), place.trim(), type)
-                if (ok) { name=""; phone=""; place=""; code=""; message=""; editingCode=null }
-                else message = if (tamil) "இந்த குறியீட்டு எண் ஏற்கனவே உள்ளது" else "That code is already in use. Enter a different code."
+                }
+                if (result.isSuccess && result.getOrDefault(false)) {
+                    code = ""; name = ""; phone = ""; place = ""; type = "Supplier"
+                    editingCode = null
+                    message = if (wasEditing) "Changes saved." else "Person saved."
+                    onRefresh()
+                    undoAvailable = db.hasUndoPerson()
+                } else {
+                    message = result.exceptionOrNull()?.message ?: if (tamil) "இந்த குறியீடு ஏற்கனவே உள்ளது அல்லது சேமிக்க முடியவில்லை" else "That code is already in use, or the person could not be saved."
+                }
             }
-        }, modifier = Modifier.fillMaxWidth()) {
-            Text(if (editingCode != null) "Save changes" else if (tamil) "சேமி" else "Save")
-        }
-        if (editingCode != null) TextButton(onClick = { editingCode=null; code=""; name=""; phone=""; place=""; type="Supplier" }) { Text("Cancel edit") }
+        }, modifier = Modifier.fillMaxWidth()) { Text(if (editingCode != null) "Save changes" else if (tamil) "சேமி" else "Save") }
+        if (editingCode != null) TextButton(onClick = { editingCode = null; code = ""; name = ""; phone = ""; place = ""; type = "Supplier"; message = "" }) { Text("Cancel edit") }
         HorizontalDivider()
-        Text(if (tamil) "நபர்கள் மற்றும் குறியீடுகள்" else "People and their codes", style = MaterialTheme.typography.titleMedium)
-        if (undoAvailable) OutlinedButton(onClick = {
-            if (db.undoDeletePerson()) { undoAvailable = false; message = "Person restored"; onRefresh() }
-        }) { Text("Undo last deletion") }
+        Text(if (tamil) "நபர்கள் மற்றும் குறியீடுகள்" else "Saved People", style = MaterialTheme.typography.titleMedium)
+        if (undoAvailable) OutlinedButton(onClick = { if (db.undoDeletePerson()) { undoAvailable = false; message = "Person restored"; onRefresh() } }) { Text("Undo last deletion") }
         people.forEach { person ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Text(person, Modifier.weight(1f).padding(12.dp))
                 TextButton(onClick = {
-                    val c=person.substringBefore(" •")
-                    db.accountByCode(c)?.let { p -> editingCode=c; code=p[3]; name=p[0]; phone=p[1]; type=p[2]; place=p[4]; message="" }
+                    val c = person.substringBefore(" •")
+                    db.accountByCode(c)?.let { p -> editingCode = c; code = p[3]; name = p[0]; phone = p[1]; type = p[2]; place = p[4]; message = "" }
                 }) { Text("Edit") }
                 TextButton(onClick = { deleteCode = person.substringBefore(" •") }) { Text("Delete") }
             }
