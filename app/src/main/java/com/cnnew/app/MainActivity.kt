@@ -22,6 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.item
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -396,7 +397,8 @@ private class CNDatabase(context: android.content.Context) :
     }
     fun reportTotals(): List<String> {
         var positive = 0.0
-        var negative = 0.0        var net = 0.0
+        var negative = 0.0
+        var net = 0.0
         var count = 0
         readableDatabase.rawQuery(
             "SELECT COALESCE(SUM(CASE WHEN amount > 0 THEN amount ELSE 0 END),0), " +
