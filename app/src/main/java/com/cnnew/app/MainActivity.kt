@@ -148,17 +148,39 @@ private class CNDatabase(context: android.content.Context) :
         return has && readableDatabase.rawQuery("SELECT COUNT(*) FROM undo_people", null).use { c -> c.moveToFirst() && c.getInt(0)>0 }
     }
     fun updatePerson(oldCode: String, code: String, name: String, phone: String, place: String, type: String): Boolean {
-        if (name.isBlank() || code.isBlank()) return false
+        val cleanOldCode = oldCode.trim()
+        val cleanCode = code.trim()
+        val cleanName = name.trim()
+        if (cleanOldCode.isBlank() || cleanCode.isBlank() || cleanName.isBlank()) return false
         val db = writableDatabase
-        db.rawQuery("SELECT COUNT(*) FROM people WHERE UPPER(code)=UPPER(?) AND code<>?", arrayOf(code.trim(), oldCode)).use { c ->
-            if (c.moveToFirst() && c.getInt(0) > 0) return false
+        db.beginTransaction()
+        var saved = false
+        try {
+            val personId = db.rawQuery(
+                "SELECT id FROM people WHERE TRIM(code)=? COLLATE NOCASE LIMIT 1",
+                arrayOf(cleanOldCode)
+            ).use { c -> if (c.moveToFirst()) c.getLong(0) else null } ?: return false
+
+            val duplicate = db.rawQuery(
+                "SELECT COUNT(*) FROM people WHERE TRIM(code)=? COLLATE NOCASE AND id<>?",
+                arrayOf(cleanCode, personId.toString())
+            ).use { c -> c.moveToFirst() && c.getInt(0) > 0 }
+            if (duplicate) return false
+
+            val values = ContentValues().apply {
+                put("code", cleanCode)
+                put("name", cleanName)
+                put("phone", phone.trim())
+                put("place", place.trim())
+                put("type", type)
+            }
+            saved = db.update("people", values, "id=?", arrayOf(personId.toString())) == 1
+            if (saved) db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
         }
-        val changed = db.update("people", ContentValues().apply {
-            put("code", code.trim()); put("name", name.trim()); put("phone", phone.trim())
-            put("place", place.trim()); put("type", type)
-        }, "code=?", arrayOf(oldCode)) > 0
-        if (changed) AutoBackup.request(appContext)
-        return changed
+        if (saved) AutoBackup.request(appContext)
+        return saved
     }
     fun addPerson(code: String, name: String, phone: String, place: String, type: String): Boolean {
         val cleanCode = code.trim()
@@ -999,7 +1021,7 @@ private fun PeoplePage(tamil: Boolean, people: List<String>, db: CNDatabase, onA
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item { Text(if (tamil) "நபர் பதிவு" else "Add person", style = MaterialTheme.typography.titleLarge) }
-        item { OutlinedTextField(code, { code = it.filter { ch -> ch.isDigit() } }, label = { Text(if (tamil) "குறியீட்டு எண்" else "Code number (1, 2, 3...)") }, modifier = Modifier.fillMaxWidth(), singleLine = true) }
+        item { OutlinedTextField(code, { code = it.trim() }, label = { Text(if (tamil) "குறியீட்டு எண்" else "Code number") }, modifier = Modifier.fillMaxWidth(), singleLine = true) }
         item { OutlinedTextField(name, { name = it }, label = { Text(if (tamil) "பெயர்" else "Name") }, modifier = Modifier.fillMaxWidth(), singleLine = true) }
         item { OutlinedTextField(phone, { phone = it }, label = { Text(if (tamil) "தொலைபேசி" else "Phone number") }, modifier = Modifier.fillMaxWidth(), singleLine = true) }
         item { OutlinedTextField(place, { place = it }, label = { Text(if (tamil) "ஊர் / இடம்" else "Place") }, modifier = Modifier.fillMaxWidth(), singleLine = true) }
