@@ -1008,7 +1008,8 @@ private fun PeoplePage(tamil: Boolean, people: List<String>, db: CNDatabase, onA
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item { Text(if (tamil) "நபர் பதிவு" else "Add person", style = MaterialTheme.typography.titleLarge) }
-        item { OutlinedTextField(code, { code = it.trim() }, label = { Text(if (tamil) "குறியீட்டு எண்" else "Code number") }, modifier = Modifier.fillMaxWidth(), singleLine = true) }        item { OutlinedTextField(name, { name = it }, label = { Text(if (tamil) "பெயர்" else "Name") }, modifier = Modifier.fillMaxWidth(), singleLine = true) }
+        item { OutlinedTextField(code, { code = it.trim() }, label = { Text(if (tamil) "குறியீட்டு எண்" else "Code number") }, modifier = Modifier.fillMaxWidth(), singleLine = true) }
+        item { OutlinedTextField(name, { name = it }, label = { Text(if (tamil) "பெயர்" else "Name") }, modifier = Modifier.fillMaxWidth(), singleLine = true) }
         item { OutlinedTextField(phone, { phone = it }, label = { Text(if (tamil) "தொலைபேசி" else "Phone number") }, modifier = Modifier.fillMaxWidth(), singleLine = true) }
         item { OutlinedTextField(place, { place = it }, label = { Text(if (tamil) "ஊர் / இடம்" else "Place") }, modifier = Modifier.fillMaxWidth(), singleLine = true) }
         item {
