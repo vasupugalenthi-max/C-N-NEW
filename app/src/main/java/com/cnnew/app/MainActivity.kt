@@ -23,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.item
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -798,8 +799,16 @@ private fun TradesManagementPage(tamil: Boolean, db: CNDatabase, modifier: Modif
         var fe by remember{mutableStateOf(false)}
         ExposedDropdownMenuBox(fe,{fe=!fe}) {
             OutlinedTextField(flower,{},readOnly=true,label={Text("மலர் வகை")},trailingIcon={ExposedDropdownMenuDefaults.TrailingIcon(fe)},modifier=Modifier.menuAnchor().fillMaxWidth())
-            ExposedDropdownMenu(fe,{fe=false}){flowerNames.forEach{DropdownMenuItem(text={Text(it)},onClick={flower=it;fe=false})}}
-        }        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            ExposedDropdownMenu(fe, { fe = false }) {
+                flowerNames.forEach { flowerName ->
+                    DropdownMenuItem(
+                        text = { Text(flowerName) },
+                        onClick = { flower = flowerName; fe = false }
+                    )
+                }
+            }
+        }
+        androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(price,{price=it},label={Text("Supplier price")},modifier=Modifier.weight(1f),singleLine=true)
             OutlinedTextField(weight,{weight=it},label={Text("Weight")},modifier=Modifier.weight(1f),singleLine=true)
         }
