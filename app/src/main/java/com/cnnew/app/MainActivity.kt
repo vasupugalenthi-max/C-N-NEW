@@ -34,7 +34,7 @@ import androidx.compose.ui.unit.dp
 private data class TradeRow(val id:Long,val tradeNo:String,val date:String,val supplier:String,val flower:String,val weight:Double,val unit:String,val price:Double,val total:Double,val arrears:Double,val notes:String,val sold:Double,val unsold:Double,val supplierCode:String)
 
 private class CNDatabase(context: android.content.Context) :
-    SQLiteOpenHelper(context, "cnnew.db", null, 9) {
+    SQLiteOpenHelper(context, "cnnew.db", null, 10) {
     private val appContext = context
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE people(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT DEFAULT '', type TEXT NOT NULL DEFAULT 'Supplier', code TEXT NOT NULL DEFAULT '', place TEXT NOT NULL DEFAULT '')")
@@ -57,8 +57,11 @@ private class CNDatabase(context: android.content.Context) :
         if (oldVersion < 9) {
             if (!hasColumn(db, "supplier_trades", "supplier_code")) db.execSQL("ALTER TABLE supplier_trades ADD COLUMN supplier_code TEXT NOT NULL DEFAULT ''")
             if (!hasColumn(db, "buyer_trades", "buyer_code")) db.execSQL("ALTER TABLE buyer_trades ADD COLUMN buyer_code TEXT NOT NULL DEFAULT ''")
-            db.execSQL("UPDATE supplier_trades SET supplier_code=COALESCE((SELECT code FROM people WHERE people.name=supplier AND people.type='Supplier' ORDER BY id LIMIT 1),'') WHERE supplier_code=''")
-            db.execSQL("UPDATE buyer_trades SET buyer_code=COALESCE((SELECT code FROM people WHERE people.name=buyer AND people.type='Buyer' ORDER BY id LIMIT 1),'') WHERE buyer_code=''")
+        }
+        if (oldVersion < 10) {
+            // Backfill missing codes for existing saved trades without changing any trade values.
+            db.execSQL("UPDATE supplier_trades SET supplier_code=COALESCE((SELECT code FROM people WHERE TRIM(people.name)=TRIM(supplier) AND people.type='Supplier' ORDER BY id LIMIT 1),'') WHERE TRIM(COALESCE(supplier_code,''))=''")
+            db.execSQL("UPDATE buyer_trades SET buyer_code=COALESCE((SELECT code FROM people WHERE TRIM(people.name)=TRIM(buyer) AND people.type='Buyer' ORDER BY id LIMIT 1),'') WHERE TRIM(COALESCE(buyer_code,''))=''")
         }
     }
     private fun createTradeTables(db: SQLiteDatabase) {
@@ -335,7 +338,7 @@ private class CNDatabase(context: android.content.Context) :
             val n=db.rawQuery("SELECT COUNT(*) FROM buyer_trades WHERE trade_date=?",arrayOf(date)).use { c -> if(c.moveToFirst()) c.getInt(0)+1 else 1 }
             db.insertOrThrow("buyer_trades",null,ContentValues().apply {
                 put("trade_no",date+"/B"+String.format(java.util.Locale.US,"%03d",n)); put("supplier_trade_id",id)
-                put("trade_date",date); put("buyer",buyerName); put("weight",weight); put("price",price)
+                put("trade_date",date); put("buyer",buyerName); put("buyer_code",code.trim()); put("weight",weight); put("price",price)
                 put("total",kotlin.math.ceil(weight*price)); put("arrears",arrears); put("notes",notes)
             })
             db.setTransactionSuccessful()
