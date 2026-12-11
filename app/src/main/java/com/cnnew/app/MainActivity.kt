@@ -197,8 +197,7 @@ private class CNDatabase(context: android.content.Context) :
             put("name", name); put("phone", phone); put("type", type); put("code", cleanCode); put("place", place)
         })
         AutoBackup.request(appContext)
-        return true
-    }
+        return true    }
     fun accountByCode(code: String): List<String>? {
         readableDatabase.rawQuery("SELECT name, phone, type, code, place FROM people WHERE code=?", arrayOf(code.trim())).use { c ->
             if (c.moveToFirst()) return listOf(c.getString(0), c.getString(1) ?: "", c.getString(2), c.getString(3), c.getString(4) ?: "")
@@ -397,8 +396,7 @@ private class CNDatabase(context: android.content.Context) :
     }
     fun reportTotals(): List<String> {
         var positive = 0.0
-        var negative = 0.0
-        var net = 0.0
+        var negative = 0.0        var net = 0.0
         var count = 0
         readableDatabase.rawQuery(
             "SELECT COALESCE(SUM(CASE WHEN amount > 0 THEN amount ELSE 0 END),0), " +
@@ -597,8 +595,7 @@ private fun CNNewApp(db: CNDatabase) {
                                 }, contentDescription = item)
                             },
                             label = {
-                                Text(when (item) {
-                                    "Home" -> if (tamil) "முகப்பு" else "Home"
+                                Text(when (item) {                                    "Home" -> if (tamil) "முகப்பு" else "Home"
                                     "People" -> if (tamil) "நபர்கள்" else "People"
                                     "Trades" -> if (tamil) "வர்த்தகம்" else "Trades"
                                     "Billing" -> if (tamil) "பில்" else "Billing"
@@ -797,8 +794,7 @@ private fun TradesManagementPage(tamil: Boolean, db: CNDatabase, modifier: Modif
         ExposedDropdownMenuBox(fe,{fe=!fe}) {
             OutlinedTextField(flower,{},readOnly=true,label={Text("மலர் வகை")},trailingIcon={ExposedDropdownMenuDefaults.TrailingIcon(fe)},modifier=Modifier.menuAnchor().fillMaxWidth())
             ExposedDropdownMenu(fe,{fe=false}){flowerNames.forEach{DropdownMenuItem(text={Text(it)},onClick={flower=it;fe=false})}}
-        }
-        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+        }        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(price,{price=it},label={Text("Supplier price")},modifier=Modifier.weight(1f),singleLine=true)
             OutlinedTextField(weight,{weight=it},label={Text("Weight")},modifier=Modifier.weight(1f),singleLine=true)
         }
@@ -878,6 +874,7 @@ private fun TradesManagementPage(tamil: Boolean, db: CNDatabase, modifier: Modif
         filteredTrades.forEach{t->ElevatedCard(Modifier.fillMaxWidth()){Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
             Text(t.tradeNo,style=MaterialTheme.typography.titleMedium);Text("${t.date} • Supplier Code: ${t.supplierCode} • ${t.supplier} • ${t.flower}")
             Text("${t.weight} ${t.unit} × ₹${t.price} = ₹${t.total.toLong()}")
+            db.buyerRows(t.id).forEach { buyerRow -> Text(buyerRow) }
             Text("Allocated: ${t.sold} ${t.unit}    Unsold: ${t.unsold} ${t.unit}",color=MaterialTheme.colorScheme.primary)
             Text("R.பற்று ₹${t.arrears} • ${t.notes}")
             Row {
@@ -997,8 +994,7 @@ private fun PeoplePage(tamil: Boolean, people: List<String>, db: CNDatabase, onA
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item { Text(if (tamil) "நபர் பதிவு" else "Add person", style = MaterialTheme.typography.titleLarge) }
-        item { OutlinedTextField(code, { code = it.trim() }, label = { Text(if (tamil) "குறியீட்டு எண்" else "Code number") }, modifier = Modifier.fillMaxWidth(), singleLine = true) }
-        item { OutlinedTextField(name, { name = it }, label = { Text(if (tamil) "பெயர்" else "Name") }, modifier = Modifier.fillMaxWidth(), singleLine = true) }
+        item { OutlinedTextField(code, { code = it.trim() }, label = { Text(if (tamil) "குறியீட்டு எண்" else "Code number") }, modifier = Modifier.fillMaxWidth(), singleLine = true) }        item { OutlinedTextField(name, { name = it }, label = { Text(if (tamil) "பெயர்" else "Name") }, modifier = Modifier.fillMaxWidth(), singleLine = true) }
         item { OutlinedTextField(phone, { phone = it }, label = { Text(if (tamil) "தொலைபேசி" else "Phone number") }, modifier = Modifier.fillMaxWidth(), singleLine = true) }
         item { OutlinedTextField(place, { place = it }, label = { Text(if (tamil) "ஊர் / இடம்" else "Place") }, modifier = Modifier.fillMaxWidth(), singleLine = true) }
         item {
