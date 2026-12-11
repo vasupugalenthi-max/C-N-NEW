@@ -14,8 +14,8 @@ android {
         applicationId = "com.cnnew.app.testbuild64.v3"
         minSdk = 23
         targetSdk = 36
-        versionCode = 8
-        versionName = "1.7-package-fix"
+        versionCode = 9
+        versionName = "1.8"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
