@@ -354,7 +354,7 @@ private class CNDatabase(context: android.content.Context) :
         }
         return out
     }
-    fun buyerRows(id:Long):List<String> { val r=mutableListOf<String>(); readableDatabase.rawQuery("SELECT trade_no,buyer,weight,price,total,arrears,notes,buyer_code FROM buyer_trades WHERE supplier_trade_id=? ORDER BY id",arrayOf(id.toString())).use { c -> while(c.moveToNext()) r.add(c.getString(0)+" • "+c.getString(1)+" • "+c.getDouble(2)+" × ₹"+c.getDouble(3)+" = ₹"+c.getDouble(4)+" • R.Cash ₹"+c.getDouble(5)+" • "+c.getString(6)+" • Buyer Code: "+c.getString(7)) }; return r }
+    fun buyerRows(id:Long):List<String> { val r=mutableListOf<String>(); readableDatabase.rawQuery("SELECT trade_no,buyer,weight,price,total,arrears,notes,buyer_code FROM buyer_trades WHERE supplier_trade_id=? ORDER BY id",arrayOf(id.toString())).use { c -> while(c.moveToNext()) r.add(c.getString(0)+" • Buyer: "+c.getString(1)+" • Buyer Code: "+c.getString(7)+" • "+c.getDouble(2)+" × ₹"+c.getDouble(3)+" = ₹"+c.getDouble(4)+" • R.Cash ₹"+c.getDouble(5)+" • "+c.getString(6)) }; return r }
     fun updateBuyerTrade(tradeNo:String,buyer:String,buyerCode:String,weight:Double,price:Double,arrears:Double,notes:String):String? {
         if(buyer.isBlank()||weight<=0||price<0) return "Check buyer, weight and price"
         val db=writableDatabase
@@ -877,7 +877,8 @@ private fun TradesManagementPage(tamil: Boolean, db: CNDatabase, modifier: Modif
         OutlinedTextField(tradeSearch,{tradeSearch=it},label={Text("Search date, bill no., supplier/buyer code or name, flower")},modifier=Modifier.fillMaxWidth(),singleLine=true,trailingIcon={if(tradeSearch.isNotBlank()) TextButton(onClick={tradeSearch=""}){Text("Clear")}})
         val filteredTrades=trades.filter { t -> val term=tradeSearch.trim(); term.isBlank() || listOf(t.date,t.tradeNo,t.supplierCode,t.supplier,t.flower).any { it.contains(term,ignoreCase=true) } || db.buyerMatchesTrade(t.id,term) }
         filteredTrades.forEach{t->ElevatedCard(Modifier.fillMaxWidth()){Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
-            Text(t.tradeNo,style=MaterialTheme.typography.titleMedium);Text("${t.date} • Supplier Code: ${t.supplierCode} • ${t.supplier} • ${t.flower}")
+            Text(t.tradeNo,style=MaterialTheme.typography.titleMedium);Text("Supplier: ${t.supplier} • Supplier Code: ${t.supplierCode}")
+            Text("Date: ${t.date} • Flower: ${t.flower}")
             Text("${t.weight} ${t.unit} × ₹${t.price} = ₹${t.total.toLong()}")
             db.buyerRows(t.id).forEach { buyerRow -> Text(buyerRow) }
             Text("Allocated: ${t.sold} ${t.unit}    Unsold: ${t.unsold} ${t.unit}",color=MaterialTheme.colorScheme.primary)
